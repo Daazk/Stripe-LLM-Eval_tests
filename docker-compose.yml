@@ -1,0 +1,65 @@
+# Запуск всего проекта одной командой:  docker compose up --build
+name: stripe-shop
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: stripe_app
+      POSTGRES_DB: stripe_shop
+      # Пароль берётся из .env. Без него compose откажется запускаться, а не создаст базу с пустым паролем
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Скрипты из этой папки выполняются ОДИН раз, при создании пустого тома (повторно: docker compose down -v)
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stripe_app -d stripe_shop"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # ports не указан намеренно: база доступна только контейнерам проекта, снаружи её не видно.
+    # Подключиться самому:  docker compose exec db psql -U stripe_app stripe_shop
+
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Внутри сети compose база называется по имени сервиса (db), а не localhost
+      DATABASE_URL: postgresql+psycopg://stripe_app:${POSTGRES_PASSWORD}@db:5432/stripe_shop
+    depends_on:
+      db:
+        condition: service_healthy
+    # Только localhost хоста: из локальной сети приложение недоступно
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    # Код монтируется с хоста: правка файла перезапускает сервер без пересборки образа
+    volumes:
+      - ./app:/srv/app:ro
+      - ./static:/srv/static:ro
+      # Оценка качества ассистента (python -m evals.run); в образ не попадает
+      - ./evals:/srv/evals:ro
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /srv/app
+    # Ужесточение контейнера
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Stripe CLI в контейнере: заменяет окно с `stripe listen`. Пересылает webhook в api по внутренней сети.
+  stripe:
+    image: stripe/stripe-cli:latest
+    restart: unless-stopped
+    environment:
+      STRIPE_API_KEY: ${STRIPE_SECRET_KEY}
+    command: >
+      listen
+      --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired
+      --forward-to http://api:8000/api/stripe/webhook
+    depends_on:
+      - api
+
+volumes:
+  pgdata:

@@ -1,0 +1,46 @@
+# --- Секреты: НИКОГДА не коммитить ---
+# .env содержит ключи Stripe, Anthropic, LangSmith и пароль БД. В репозиторий идёт только .env.example
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Виртуальные окружения ---
+venv/
+.venv/
+env/
+
+# --- Docker ---
+# Локальные переопределения compose (могут содержать пароли и порты)
+docker-compose.override.yml
+# Данные БД, если том примонтирован в папку проекта
+pgdata/
+*.sql.gz
+*.dump
+
+# --- Редакторы и ОС ---
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# --- Локальные настройки Claude Code (могут содержать личные пути и разрешения) ---
+.claude/settings.local.json
+
+# --- Временное ---
+*.log
+tmp/
+scratch/

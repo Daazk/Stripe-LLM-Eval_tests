@@ -1,0 +1,106 @@
+// Чат-ассистент. Весь вывод через textContent (el из common.js), поэтому ответ модели
+// не может внедрить HTML или скрипт в страницу.
+let conversationId = null; // id диалога на сервере; null = новый
+
+const log = () => $("chat-log");
+
+function addMessage(kind, text) {
+  const node = el("div", { className: `msg ${kind}`, textContent: text });
+  log().append(node);
+  log().scrollTop = log().scrollHeight;
+  return node;
+}
+
+let restoredFor = null; // для какого пользователя уже подтянули историю
+
+function renderChatState() {
+  $("chat-box").hidden = !user;
+  $("chat-login-hint").hidden = !!user;
+  if (!user) {
+    restoredFor = null;
+    resetChat();
+  } else if (restoredFor !== user.id) {
+    // Событие userchange приходит не только при входе: историю грузим один раз на пользователя,
+    // иначе обновление данных стирало бы переписку на экране
+    restoredFor = user.id;
+    restoreChat().catch(showError);
+  }
+}
+
+// После перезагрузки страницы показываем последний диалог (его хранит сервер)
+async function restoreChat() {
+  const out = await api("/api/chat/current");
+  if (!out.conversation_id || !out.messages.length) return;
+  out.messages.forEach((m) => addMessage(m.role === "user" ? "user" : "bot", m.text));
+  if (out.full) {
+    addMessage("bot pending", "Этот диалог достиг лимита. Напишите сообщение, и начнётся новый.");
+  } else {
+    conversationId = out.conversation_id;
+  }
+}
+
+function resetChat() {
+  conversationId = null;
+  log().replaceChildren();
+}
+
+// Кнопка покупки. Заказ создаёт не модель, а нажатие пользователя: используем обычный /api/checkout.
+function buyButton(action) {
+  const button = el("button", { textContent: `Оплатить: ${action.product_name} × ${action.quantity}, ${action.total}` });
+  button.onclick = () => checkout(action.product_id, action.quantity, button); // из app.js
+  return button;
+}
+
+function rateButtons(runId) {
+  const wrap = el("span", { className: "msg-actions" });
+  for (const [label, score] of [["👍", 1], ["👎", 0]]) {
+    const b = el("button", { className: "rate", textContent: label, title: score ? "Хороший ответ" : "Плохой ответ" });
+    b.onclick = async () => {
+      wrap.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      try {
+        await api("/api/chat/feedback", { method: "POST", body: JSON.stringify({ run_id: runId, score }) });
+        wrap.append(" Спасибо за оценку");
+      } catch (e) { showError(e); }
+    };
+    wrap.append(b);
+  }
+  return wrap;
+}
+
+$("chat-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const input = $("chat-input");
+  const text = input.value.trim();
+  if (!text) return;
+  showError();
+  input.value = "";
+  $("chat-send").disabled = true;
+  addMessage("user", text);
+  const waiting = addMessage("bot pending", "Печатает…");
+  try {
+    const out = await api("/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ message: text, conversation_id: conversationId }),
+    });
+    conversationId = out.conversation_id;
+    waiting.classList.remove("pending");
+    waiting.textContent = out.reply;
+    const extras = el("div", { className: "msg-actions" });
+    out.actions.filter((a) => a.type === "buy").forEach((a) => extras.append(buyButton(a)));
+    if (out.run_id) extras.append(rateButtons(out.run_id));
+    if (extras.childNodes.length) waiting.append(extras);
+    // Заказ мог появиться/измениться: обновим таблицу
+    loadOrders().catch(showError);
+  } catch (e) {
+    waiting.remove();
+    showError(e);
+    if (e.status === 404 || e.status === 409) resetChat(); // диалог пропал или переполнен
+  } finally {
+    $("chat-send").disabled = false;
+    input.focus();
+  }
+};
+
+$("chat-new").onclick = () => { resetChat(); showError(); $("chat-input").focus(); };
+document.addEventListener("userchange", renderChatState);
+renderChatState();

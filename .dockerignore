@@ -1,0 +1,9 @@
+# Секреты и мусор не должны попадать в образ
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.git
+*.md
+*.pdf

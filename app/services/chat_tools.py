@@ -1,0 +1,227 @@
+"""Инструменты чат-ассистента: что модель может запросить у сервера.
+
+Главные правила безопасности:
+  * В аргументах инструментов НЕТ user_id. Кто спрашивает, знает только сервер (из сессии),
+    поэтому модель, даже если её уговорить, не сможет запросить чужие заказы.
+  * Инструменты только читают данные. Оплату модель создать не может: propose_purchase лишь готовит
+    "предложение", а деньги списываются, когда сам человек нажмёт кнопку (см. фронтенд и /api/checkout).
+  * Аргументы от модели считаем недоверенными и проверяем через Pydantic. Ошибку возвращаем модели
+    как is_error, и она может поправить вызов.
+"""
+
+import json
+from dataclasses import dataclass, field
+from typing import Literal
+
+from langsmith import traceable
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.models import Order, Product
+
+
+def money(cents: int) -> str:
+    return f"{cents / 100:.2f} {settings.currency.upper()}"
+
+
+# --- Входные параметры инструментов -------------------------------------------------------------
+
+class SearchProductsIn(BaseModel):
+    query: str | None = Field(default=None, max_length=100)
+    max_price: float | None = Field(default=None, gt=0, le=100000)
+    limit: int = Field(default=10, ge=1, le=10)
+    order_by: Literal["id", "price_asc", "price_desc"] = "id"
+
+
+class GetProductIn(BaseModel):
+    product_id: int = Field(ge=1)
+
+
+class GetMyOrdersIn(BaseModel):
+    status: Literal["pending", "paid", "failed", "expired"] | None = None
+    limit: int = Field(default=10, ge=1, le=20)
+
+
+class ProposePurchaseIn(BaseModel):
+    product_id: int = Field(ge=1)
+    quantity: int = Field(default=1, ge=1, le=10)
+
+
+# --- Описание инструментов для модели -----------------------------------------------------------
+
+TOOLS = [
+    {
+        "name": "search_products",
+        "description": (
+            "Ищет товары в каталоге магазина. Возвращает id, название, описание и цену за единицу. "
+            "Вызывай всегда, когда нужны факты о товарах или цены. query ищется в названии и описании "
+            "без учёта регистра как подстрока, поэтому давай основу слова без окончания "
+            "(например «кружк», «футбол», «курс»). Без query ищет по всему каталогу. "
+            "Вернёт не больше limit товаров, а в поле total_matches укажет, сколько всего подходит. "
+            "Для вопросов «самый дешёвый» и «самый дорогой» ОБЯЗАТЕЛЬНО задавай order_by."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Основа слова для поиска, например «кружк»"},
+                "max_price": {"type": "number", "description": "Максимальная цена за единицу в валюте магазина, например 20"},
+                "limit": {"type": "integer", "description": "Сколько товаров вернуть, от 1 до 10 (по умолчанию 10)"},
+                "order_by": {
+                    "type": "string",
+                    "enum": ["id", "price_asc", "price_desc"],
+                    "description": "Порядок: price_asc от дешёвых к дорогим, price_desc от дорогих к дешёвым, id по умолчанию",
+                },
+            },
+        },
+    },
+    {
+        "name": "get_product",
+        "description": "Возвращает полную информацию об одном товаре по его id (id берётся из search_products).",
+        "input_schema": {
+            "type": "object",
+            "properties": {"product_id": {"type": "integer", "description": "Id товара"}},
+            "required": ["product_id"],
+        },
+    },
+    {
+        "name": "get_my_orders",
+        "description": (
+            "Возвращает заказы ТЕКУЩЕГО пользователя (кто пишет в чат), новые первыми. "
+            "Статусы: pending (ожидает оплаты), paid (оплачен), failed (ошибка оплаты), expired (истёк срок оплаты)."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "status": {"type": "string", "enum": ["pending", "paid", "failed", "expired"], "description": "Фильтр по статусу"},
+                "limit": {"type": "integer", "description": "Сколько заказов вернуть, от 1 до 20 (по умолчанию 10)"},
+            },
+        },
+    },
+    {
+        "name": "propose_purchase",
+        "description": (
+            "Готовит предложение купить товар и показывает пользователю кнопку оплаты под твоим ответом. "
+            "Заказ НЕ создаётся и деньги НЕ списываются, пока пользователь сам не нажмёт кнопку. "
+            "Вызывай, когда пользователь явно хочет купить конкретный товар."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "product_id": {"type": "integer", "description": "Id товара"},
+                "quantity": {"type": "integer", "description": "Количество от 1 до 10 (по умолчанию 1)"},
+            },
+            "required": ["product_id"],
+        },
+    },
+]
+
+
+# --- Выполнение -----------------------------------------------------------------------------------
+
+@dataclass
+class ToolContext:
+    """Всё, что нужно инструментам, но НЕ приходит от модели."""
+
+    db: Session
+    user_id: int
+    # Действия для интерфейса (кнопки). Заполняются только кодом инструментов, а не текстом модели
+    actions: list[dict] = field(default_factory=list)
+
+
+class ToolError(Exception):
+    """Понятная модели ошибка: уходит ей как tool_result с is_error."""
+
+
+def _product_dict(p: Product) -> dict:
+    return {"id": p.id, "name": p.name, "description": p.description, "price": money(p.price_cents)}
+
+
+def _search_products(ctx: ToolContext, args: SearchProductsIn) -> dict:
+    order = {"id": Product.id, "price_asc": Product.price_cents, "price_desc": Product.price_cents.desc()}[args.order_by]
+    query = select(Product).order_by(order, Product.id).limit(args.limit)
+    if args.query:
+        # icontains + autoescape: символы % и _ в запросе не работают как шаблон
+        query = query.where(
+            Product.name.icontains(args.query, autoescape=True) | Product.description.icontains(args.query, autoescape=True)
+        )
+    if args.max_price is not None:
+        query = query.where(Product.price_cents <= int(args.max_price * 100))
+    products = ctx.db.scalars(query).all()
+    # Без total_matches модель считала бы, что 10 показанных товаров и есть весь каталог
+    total = ctx.db.scalar(select(func.count()).select_from(query.order_by(None).limit(None).offset(None).subquery()))
+    return {"count": len(products), "total_matches": total, "products": [_product_dict(p) for p in products]}
+
+
+def _get_product(ctx: ToolContext, args: GetProductIn) -> dict:
+    product = ctx.db.get(Product, args.product_id)
+    if not product:
+        raise ToolError(f"Товар с id {args.product_id} не найден. Найди id через search_products.")
+    return _product_dict(product)
+
+
+def _get_my_orders(ctx: ToolContext, args: GetMyOrdersIn) -> dict:
+    query = select(Order).where(Order.user_id == ctx.user_id).order_by(Order.id.desc()).limit(args.limit)
+    if args.status:
+        query = query.where(Order.status == args.status)
+    orders = ctx.db.scalars(query).all()
+    return {
+        "count": len(orders),
+        "orders": [
+            {
+                "order_id": o.id,
+                "product": o.product_name,
+                "quantity": o.quantity,
+                "total": money(o.amount_cents),
+                "status": o.status,
+                "created_at": o.created_at.isoformat(timespec="minutes"),
+            }
+            for o in orders
+        ],
+    }
+
+
+def _propose_purchase(ctx: ToolContext, args: ProposePurchaseIn) -> dict:
+    product = ctx.db.get(Product, args.product_id)
+    if not product:
+        raise ToolError(f"Товар с id {args.product_id} не найден. Найди id через search_products.")
+    total = money(product.price_cents * args.quantity)
+    ctx.actions.append(
+        {"type": "buy", "product_id": product.id, "product_name": product.name, "quantity": args.quantity, "total": total}
+    )
+    return {
+        "status": "shown_to_user",
+        "product": product.name,
+        "quantity": args.quantity,
+        "total": total,
+        "note": "Под твоим ответом появилась кнопка оплаты. Скажи пользователю нажать её. Заказ ещё не создан.",
+    }
+
+
+_HANDLERS = {
+    "search_products": (SearchProductsIn, _search_products),
+    "get_product": (GetProductIn, _get_product),
+    "get_my_orders": (GetMyOrdersIn, _get_my_orders),
+    "propose_purchase": (ProposePurchaseIn, _propose_purchase),
+}
+
+
+# Каждый вызов инструмента становится отдельным span (run_type="tool") в LangSmith.
+# process_inputs: в трейс кладём только имя и аргументы, а не объект сессии БД.
+@traceable(run_type="tool", name="chat_tool", process_inputs=lambda i: {"name": i["name"], "input": i["tool_input"]})
+def execute_tool(name: str, tool_input: object, ctx: ToolContext) -> tuple[str, bool]:
+    """Возвращает (текст для модели, is_error). Никогда не бросает исключений наружу."""
+    handler = _HANDLERS.get(name)
+    if handler is None:
+        return json.dumps({"error": f"Неизвестный инструмент {name}"}, ensure_ascii=False), True
+    schema, fn = handler
+    try:
+        args = schema.model_validate(tool_input)
+        result = fn(ctx, args)
+    except ValidationError as e:
+        problems = "; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors())
+        return json.dumps({"error": f"Неверные аргументы: {problems}"}, ensure_ascii=False), True
+    except ToolError as e:
+        return json.dumps({"error": str(e)}, ensure_ascii=False), True
+    return json.dumps(result, ensure_ascii=False), False
