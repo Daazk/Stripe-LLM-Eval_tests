@@ -225,6 +225,7 @@ async def _get_my_orders(ctx: ToolContext, args: GetMyOrdersIn) -> dict:
         "orders": [
             {
                 "order_id": o.id,
+                "product_id": o.product_id,  # чтобы «закажи ещё раз» не требовало поиска по названию
                 "product": o.product_name,
                 "quantity": o.quantity,
                 "total": money(o.amount_cents),
