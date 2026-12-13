@@ -11,3 +11,5 @@ argon2-cffi==25.1.0
 python-dotenv==1.2.4
 anthropic==2.20.0
 langsmith==0.16.12
+# Миграции БД (вместо ручного применения db/schema.sql)
+alembic==1.20.1

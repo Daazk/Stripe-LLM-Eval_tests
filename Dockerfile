@@ -11,6 +11,10 @@ RUN pip install -r requirements.txt
 
 COPY app ./app
 COPY static ./static
+# Миграции (сервис migrate): alembic.ini, сами миграции и снимок схемы, с которого они начинаются
+COPY alembic.ini ./
+COPY alembic ./alembic
+COPY db/schema.sql ./db/schema.sql
 
 # Не root: при взломе приложения у процесса нет прав на систему контейнера
 RUN useradd --system --uid 10001 --no-create-home appuser

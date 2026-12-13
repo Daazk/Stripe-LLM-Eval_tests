@@ -10,10 +10,13 @@ services:
       POSTGRES_DB: stripe_shop
       # Пароль берётся из .env. Без него compose откажется запускаться, а не создаст базу с пустым паролем
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в .env}
+      # Пароль роли приложения stripe_runtime (без прав менять схему), см. db/init/roles.psql
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Задайте APP_DB_PASSWORD в .env (openssl rand -hex 16)}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      # Скрипты из этой папки выполняются ОДИН раз, при создании пустого тома (повторно: docker compose down -v)
-      - ./db/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+      # Скрипты из этой папки выполняются ОДИН раз, при создании пустого тома (повторно: docker compose down -v).
+      # Таблицы здесь больше не создаются: это делает сервис migrate (Alembic). Папка создаёт только роль приложения.
+      - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U stripe_app -d stripe_shop"]
       interval: 5s
@@ -22,16 +25,41 @@ services:
     # ports не указан намеренно: база доступна только контейнерам проекта, снаружи её не видно.
     # Подключиться самому:  docker compose exec db psql -U stripe_app stripe_shop
 
+  # Миграции базы (Alembic). Запускается перед api, применяет новые миграции и завершается.
+  # Работает от ВЛАДЕЛЬЦА базы (stripe_app): только он может менять схему. Приложение (api) этого права не имеет.
+  migrate:
+    build: .
+    restart: "no"
+    env_file: .env
+    environment:
+      MIGRATION_DATABASE_URL: postgresql+psycopg://stripe_app:${POSTGRES_PASSWORD}@db:5432/stripe_shop
+    command: alembic upgrade head
+    volumes:
+      - ./alembic:/srv/alembic:ro
+      - ./db/schema.sql:/srv/db/schema.sql:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   api:
     build: .
     restart: unless-stopped
     env_file: .env
     environment:
-      # Внутри сети compose база называется по имени сервиса (db), а не localhost
-      DATABASE_URL: postgresql+psycopg://stripe_app:${POSTGRES_PASSWORD}@db:5432/stripe_shop
+      # Внутри сети compose база называется по имени сервиса (db), а не localhost.
+      # Приложение подключается ролью stripe_runtime: она читает и пишет данные, но не может менять схему.
+      DATABASE_URL: postgresql+psycopg://stripe_runtime:${APP_DB_PASSWORD}@db:5432/stripe_shop
+      # env_file отдаёт контейнеру весь .env, в том числе пароль владельца базы. Приложению он не нужен:
+      # без этого пароля взлом приложения не даёт прав менять схему.
+      POSTGRES_PASSWORD: ""
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     # Только localhost хоста: из локальной сети приложение недоступно
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
