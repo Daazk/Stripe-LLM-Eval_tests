@@ -28,12 +28,12 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 # 5 неудачных попыток на один email за 15 минут (защита аккаунта от подбора пароля)
 # и 20 на один IP (защита от перебора многих аккаунтов с одного адреса).
-failed_by_email = SlidingWindowLimiter(limit=5, window_seconds=15 * 60)
-failed_by_ip = SlidingWindowLimiter(limit=20, window_seconds=15 * 60)
+failed_by_email = SlidingWindowLimiter("login_email", limit=5, window_seconds=15 * 60)
+failed_by_ip = SlidingWindowLimiter("login_ip", limit=20, window_seconds=15 * 60)
 # Регистрации с одного IP в час. Открытая регистрация без подтверждения email позволяет наделать много аккаунтов
 # и обойти любые лимиты «на пользователя» (в том числе дневной бюджет чата).
 # Если приложение стоит за прокси, request.client.host это адрес прокси: тогда нужен доверенный X-Forwarded-For.
-register_by_ip = SlidingWindowLimiter(limit=settings.register_per_ip_per_hour, window_seconds=3600)
+register_by_ip = SlidingWindowLimiter("register_ip", limit=settings.register_per_ip_per_hour, window_seconds=3600)
 
 
 class RegisterIn(BaseModel):

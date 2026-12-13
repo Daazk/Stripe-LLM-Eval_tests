@@ -15,3 +15,5 @@ langsmith==0.16.12
 alembic==1.20.1
 # Нужен асинхронному SQLAlchemy (create_async_engine)
 greenlet==3.5.6
+# Общее состояние для нескольких процессов (лимитеры, блокировка хода, кеш повторов): см. docs/redis.md
+redis==8.2.0

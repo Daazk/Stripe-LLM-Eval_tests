@@ -20,7 +20,7 @@ log = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 # Каждый вызов LLM стоит денег: ограничиваем число запросов на одного администратора
-llm_limiter = SlidingWindowLimiter(limit=settings.llm_requests_per_hour, window_seconds=3600)
+llm_limiter = SlidingWindowLimiter("admin_llm", limit=settings.llm_requests_per_hour, window_seconds=3600)
 
 
 class DraftRequest(BaseModel):
@@ -42,7 +42,7 @@ async def description_draft(
     product = await db.get(Product, product_id)
     if not product:
         raise HTTPException(404, "Товар не найден")
-    if not llm_limiter.hit(f"user:{admin.id}"):
+    if not await llm_limiter.ahit(f"user:{admin.id}"):
         raise HTTPException(429, "Лимит запросов к LLM исчерпан, попробуйте позже")
 
     # Данные товара прочитаны: соединение с БД не держим, пока модель думает

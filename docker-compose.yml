@@ -27,6 +27,27 @@ services:
 
   # Миграции базы (Alembic). Запускается перед api, применяет новые миграции и завершается.
   # Работает от ВЛАДЕЛЬЦА базы (stripe_app): только он может менять схему. Приложение (api) этого права не имеет.
+  # Redis: общее состояние для нескольких процессов приложения (лимиты, «ход идёт», кеш повторов). См. docs/redis.md.
+  # Данные временные (счётчики и ответы на 10 минут), поэтому сохранение на диск выключено: после перезапуска
+  # счётчики просто начинаются заново. Порт наружу не открыт, доступ только по паролю из внутренней сети.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    # --maxmemory: потолок памяти; volatile-lru: при нехватке удаляются только ключи со сроком жизни (у нас такие все)
+    command: >
+      sh -c 'exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 64mb --maxmemory-policy volatile-lru
+      --save "" --appendonly no'
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   migrate:
     build: .
     restart: "no"
@@ -55,8 +76,11 @@ services:
       # env_file отдаёт контейнеру весь .env, в том числе пароль владельца базы. Приложению он не нужен:
       # без этого пароля взлом приложения не даёт прав менять схему.
       POSTGRES_PASSWORD: ""
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully

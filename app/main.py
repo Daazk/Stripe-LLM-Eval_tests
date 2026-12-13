@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.core import redis_state
 from app.core.config import BASE_DIR, settings
 from app.routers import admin, auth, chat, checkout, orders, products, webhooks
 from app.services.retention import run_cleanup
@@ -98,7 +99,9 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 @app.get("/healthz", include_in_schema=False)
 def healthz():
-    return {"status": "ok"}
+    # redis: off (не настроен) / ok / down (недоступен, работаем на памяти процесса). Статус 200 в любом случае:
+    # магазин без Redis продолжает работать, и перезапускать из-за него контейнер не нужно.
+    return {"status": "ok", "redis": redis_state.status()}
 
 
 @app.get("/", include_in_schema=False)

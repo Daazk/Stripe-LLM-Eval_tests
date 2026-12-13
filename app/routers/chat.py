@@ -3,8 +3,6 @@
 import asyncio
 import json
 import logging
-import threading
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -23,6 +21,7 @@ from app.models import ChatMessage, Conversation, User
 from app.routers.llm_errors import llm_http_errors
 from app.schemas import ChatHistoryOut, ChatIn, ChatOut, FeedbackIn, HistoryMessage
 from app.services.budget import BudgetExceeded, check_budget, record_usage
+from app.services import chat_state
 from app.services.chat import PROMPT_VERSION, run_turn
 from app.services.chat_tools import ToolContext
 from app.services.tracing import scrub
@@ -31,7 +30,7 @@ log = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 # Каждое сообщение стоит денег (несколько вызовов модели): лимит на пользователя
-chat_limiter = SlidingWindowLimiter(limit=settings.chat_requests_per_hour, window_seconds=3600)
+chat_limiter = SlidingWindowLimiter("chat", limit=settings.chat_requests_per_hour, window_seconds=3600)
 
 _langsmith: Client | None = None
 
@@ -79,55 +78,34 @@ async def current_conversation(user: User = Depends(get_current_user_async), db:
 #   2. run_turn: вызовы модели (секунды). Соединение с БД и блокировка в это время НЕ держатся;
 #   3. _save_turn: снова короткая транзакция, записываем результат.
 
-# Пользователи, у которых сейчас идёт ход (в этом процессе). Одновременно у человека может идти только один ход:
-# интерфейс и так отправляет сообщения по одному, а параллельные запросы это либо двойной клик, либо попытка
-# занять много соединений и потратить деньги. Лишний запрос отклоняется сразу, не дожидаясь блокировки.
-# Память процесса: при нескольких процессах от гонки в одном диалоге защищает проверка в _save_turn.
-_active_users: set[int] = set()
-_state_lock = threading.Lock()
+# Одновременно у человека может идти только один ход: интерфейс и так отправляет сообщения по одному, а параллельные
+# запросы это либо двойной клик, либо попытка занять много соединений и потратить деньги. Лишний запрос отклоняется
+# сразу. Метка «ход идёт» и готовые ответы по request_id лежат в Redis (общие для всех процессов, а при его
+# недоступности в памяти процесса), см. app/services/chat_state.py. Если процессов несколько, от гонки внутри
+# одного диалога дополнительно защищает проверка в _save_turn.
+async def _acquire(user_id: int) -> str:
+    token = await chat_state.acquire_turn(user_id)
+    if token is None:
+        raise HTTPException(429, "Предыдущее сообщение ещё обрабатывается, подождите ответа")
+    return token
 
 
-def _acquire(user_id: int) -> None:
-    with _state_lock:
-        if user_id in _active_users:
-            raise HTTPException(429, "Предыдущее сообщение ещё обрабатывается, подождите ответа")
-        _active_users.add(user_id)
-
-
-def _release(user_id: int) -> None:
-    with _state_lock:
-        _active_users.discard(user_id)
-
-
-# Готовые ответы по request_id: повтор запроса отдаёт сохранённый результат. Хранится 10 минут, в памяти процесса.
-_RECENT_TTL = 600
-_RECENT_MAX = 2000
-_recent: dict[tuple[int, object], tuple[float, str, ChatOut]] = {}
-
-
-def _replay(user_id: int, data: ChatIn) -> ChatOut | None:
+async def _replay(user_id: int, data: ChatIn) -> ChatOut | None:
     """Готовый ответ на уже выполненный запрос с тем же request_id (или None)."""
     if data.request_id is None:
         return None
-    with _state_lock:
-        hit = _recent.get((user_id, data.request_id))
-    if hit is None or hit[0] < time.monotonic():
+    hit = await chat_state.get_reply(user_id, data.request_id)
+    if hit is None:
         return None
-    if hit[1] != data.message:
+    message, out = hit
+    if message != data.message:
         raise HTTPException(422, "request_id уже использован для другого сообщения")
-    return hit[2]
+    return out
 
 
-def _remember(user_id: int, data: ChatIn, out: ChatOut) -> None:
-    if data.request_id is None:
-        return
-    now = time.monotonic()
-    with _state_lock:
-        for key in [k for k, v in _recent.items() if v[0] < now]:
-            del _recent[key]
-        while len(_recent) >= _RECENT_MAX:  # самый старый уходит первым (словарь хранит порядок вставки)
-            del _recent[next(iter(_recent))]
-        _recent[(user_id, data.request_id)] = (now + _RECENT_TTL, data.message, out)
+async def _remember(user_id: int, data: ChatIn, out: ChatOut) -> None:
+    if data.request_id is not None:
+        await chat_state.put_reply(user_id, data.request_id, data.message, out)
 
 
 @dataclass
@@ -148,7 +126,7 @@ async def _prepare_turn(db: AsyncSession, user_id: int, data: ChatIn) -> _Turn:
         if e.scope == "global":
             raise HTTPException(503, "Ассистент временно недоступен, попробуйте позже")
         raise HTTPException(429, "Дневной лимит ассистента исчерпан, продолжите завтра")
-    if not chat_limiter.hit(f"user:{user_id}"):
+    if not await chat_limiter.ahit(f"user:{user_id}"):
         raise HTTPException(429, "Слишком много сообщений, попробуйте позже")
 
     if data.conversation_id is None:
@@ -230,7 +208,7 @@ async def _run_and_save(db: AsyncSession, user_id: int, turn: _Turn, data: ChatI
         # Расход пишем всегда: вызовы модели оплачены, даже если ход закончился ошибкой
         await record_usage(user_id, ctx.units)
     out = ChatOut(conversation_id=turn.conversation_id, reply=result.reply, actions=result.actions, run_id=result.run_id)
-    _remember(user_id, data, out)
+    await _remember(user_id, data, out)
     return out
 
 
@@ -246,7 +224,7 @@ async def _start_turn(data: ChatIn, user_id: int, db: AsyncSession, queue: async
     запишется в историю и снимет блокировку. С queue события хода идут в стрим, без неё (None) просто результат."""
     # Захват пользователя и всё до создания задачи лежат в одном try: если соединение оборвётся на любом await
     # (корутину отменят), блокировка снимается. Иначе человек остался бы «занятым» до перезапуска.
-    _acquire(user_id)
+    token = await _acquire(user_id)
     try:
         turn = await _prepare_turn(db, user_id, data)
         # Сессия запроса больше не нужна: не держим соединение с БД, пока идёт ход
@@ -269,13 +247,13 @@ async def _start_turn(data: ChatIn, user_id: int, db: AsyncSession, queue: async
                     queue.put_nowait({"type": "error", "status": 500, "detail": "Внутренняя ошибка сервера"})
                 raise
             finally:
-                _release(user_id)
+                await chat_state.release_turn(user_id, token)
                 if queue:
                     queue.put_nowait(None)  # конец потока
 
         task = asyncio.create_task(work())
     except BaseException:
-        _release(user_id)
+        await chat_state.release_turn(user_id, token)
         raise
     _turn_tasks.add(task)
 
@@ -292,7 +270,7 @@ async def _start_turn(data: ChatIn, user_id: int, db: AsyncSession, queue: async
 async def chat(data: ChatIn, user: User = Depends(get_current_user_async), db: AsyncSession = Depends(get_async_db)):
     """Ответ целиком одним JSON (удобно для Swagger и скриптов). Браузер использует /stream."""
     user_id = user.id
-    if (replay := _replay(user_id, data)) is not None:
+    if (replay := await _replay(user_id, data)) is not None:
         return replay
     task = await _start_turn(data, user_id, db, None)
     # shield: если клиент отключится, ожидание отменится, а сам ход (задача) продолжится
@@ -309,7 +287,7 @@ async def chat_stream(data: ChatIn, user: User = Depends(get_current_user_async)
     """
     user_id = user.id
 
-    if (replay := _replay(user_id, data)) is not None:
+    if (replay := await _replay(user_id, data)) is not None:
         async def replayed():
             yield json.dumps({"type": "done", **replay.model_dump(mode="json")}, ensure_ascii=False) + "\n"
         return StreamingResponse(replayed(), media_type="application/x-ndjson")
