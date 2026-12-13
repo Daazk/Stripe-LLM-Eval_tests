@@ -8,12 +8,12 @@
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, exists, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import SessionLocal
-from app.models import ChatMessage, Conversation, UserSession
+from app.models import ChatMessage, Conversation, LlmUsage, UserSession
 
 log = logging.getLogger("uvicorn.error")
 
@@ -36,14 +36,20 @@ def purge_expired_sessions(db: Session) -> int:
     return result.rowcount
 
 
+def purge_old_usage(db: Session, days: int = 90) -> int:
+    """Дневной расход LLM нужен только для текущих бюджетов; за последние три месяца оставляем для разбора трат."""
+    return db.execute(delete(LlmUsage).where(LlmUsage.day < func.current_date() - days)).rowcount
+
+
 def run_cleanup() -> dict[str, int]:
     with SessionLocal() as db:
         stats = {
             "conversations": purge_old_conversations(db, settings.chat_retention_days),
             "sessions": purge_expired_sessions(db),
+            "usage": purge_old_usage(db),
         }
         db.commit()
-    log.info("cleanup: удалено диалогов=%s, сессий=%s", stats["conversations"], stats["sessions"])
+    log.info("cleanup: удалено диалогов=%s, сессий=%s, строк расхода=%s", stats["conversations"], stats["sessions"], stats["usage"])
     return stats
 
 

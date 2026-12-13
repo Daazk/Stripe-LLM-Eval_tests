@@ -94,32 +94,51 @@ $("chat-form").onsubmit = async (event) => {
     log().scrollTop = log().scrollHeight;
   };
 
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // Один id на всё сообщение: если связь оборвётся, повтор с тем же id не запустит ход заново,
+  // а получит готовый ответ (или подождёт, пока сервер закончит). Без randomUUID (старый браузер) повторов нет.
+  const requestId = crypto.randomUUID?.() ?? null;
+  const onEvent = (ev) => {
+    if (ev.type === "text") {
+      streamed += ev.text;
+      show(streamed, false);
+    } else if (ev.type === "reset") {
+      // Показанный текст был вступлением к вызову инструмента или не прошёл проверку: стираем его
+      streamed = "";
+      show("Печатает…", true);
+    } else if (ev.type === "status") {
+      show(TOOL_STATUS[ev.tool] || "Работаю…", true);
+    } else if (ev.type === "error") {
+      throw Object.assign(new Error(ev.detail), { status: ev.status });
+    } else if (ev.type === "done") {
+      finished = true;
+      conversationId = ev.conversation_id;
+      show(ev.reply, false); // итоговый текст от сервера: он же сохранён в истории
+      const extras = el("div", { className: "msg-actions" });
+      ev.actions.filter((a) => a.type === "buy").forEach((a) => extras.append(buyButton(a)));
+      if (ev.run_id) extras.append(rateButtons(ev.run_id));
+      if (extras.childNodes.length) bubble.append(extras);
+      // Заказ мог появиться/измениться: обновим таблицу
+      loadOrders().catch(showError);
+    }
+  };
+
   try {
-    await apiStream("/api/chat/stream", { message: text, conversation_id: conversationId }, (ev) => {
-      if (ev.type === "text") {
-        streamed += ev.text;
-        show(streamed, false);
-      } else if (ev.type === "reset") {
-        // Показанный текст был вступлением к вызову инструмента: стираем его
+    for (let attempt = 0; attempt < 6 && !finished; attempt++) {
+      if (attempt) {
         streamed = "";
-        show("Печатает…", true);
-      } else if (ev.type === "status") {
-        show(TOOL_STATUS[ev.tool] || "Работаю…", true);
-      } else if (ev.type === "error") {
-        throw Object.assign(new Error(ev.detail), { status: ev.status });
-      } else if (ev.type === "done") {
-        finished = true;
-        conversationId = ev.conversation_id;
-        show(ev.reply, false); // итоговый текст от сервера: он же сохранён в истории
-        const extras = el("div", { className: "msg-actions" });
-        ev.actions.filter((a) => a.type === "buy").forEach((a) => extras.append(buyButton(a)));
-        if (ev.run_id) extras.append(rateButtons(ev.run_id));
-        if (extras.childNodes.length) bubble.append(extras);
-        // Заказ мог появиться/измениться: обновим таблицу
-        loadOrders().catch(showError);
+        show("Связь прервалась, проверяю результат…", true);
+        await pause(3000);
       }
-    });
-    if (!finished) throw new Error("Соединение прервалось. Обновите страницу: ответ мог сохраниться");
+      try {
+        await apiStream("/api/chat/stream", { message: text, conversation_id: conversationId, request_id: requestId }, onEvent);
+      } catch (e) {
+        const dropped = e.status === undefined; // сетевая ошибка: ответа от сервера не было
+        const stillRunning = attempt > 0 && e.status === 429; // тот же запрос ещё выполняется на сервере
+        if (!requestId || !(dropped || stillRunning)) throw e;
+      }
+    }
+    if (!finished) throw new Error("Не удалось получить ответ. Обновите страницу: он мог сохраниться");
   } catch (e) {
     bubble.remove();
     showError(e);

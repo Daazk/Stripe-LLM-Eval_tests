@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -22,8 +23,10 @@ from app.core.ratelimit import SlidingWindowLimiter
 from app.models import ChatMessage, Conversation, User
 from app.routers.llm_errors import llm_http_errors
 from app.schemas import ChatHistoryOut, ChatIn, ChatOut, FeedbackIn, HistoryMessage
+from app.services.budget import BudgetExceeded, check_budget, record_usage
 from app.services.chat import PROMPT_VERSION, run_turn
 from app.services.chat_tools import ToolContext
+from app.services.tracing import scrub
 
 log = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -77,25 +80,55 @@ def current_conversation(user: User = Depends(get_current_user), db: Session = D
 #   2. run_turn: вызовы модели (секунды). Соединение с БД и блокировка в это время НЕ держатся;
 #   3. _save_turn: снова короткая транзакция, записываем результат.
 
-# Диалоги, по которым сейчас идёт ход (в этом процессе). Второе сообщение в тот же диалог, пока
-# первое не закончилось, отклоняется сразу, а не ждёт блокировку в БД.
-_busy: set[int] = set()
-_busy_lock = threading.Lock()
+# Пользователи, у которых сейчас идёт ход (в этом процессе). Одновременно у человека может идти только один ход:
+# интерфейс и так отправляет сообщения по одному, а параллельные запросы это либо двойной клик, либо попытка
+# занять много потоков и соединений и потратить деньги. Лишний запрос отклоняется сразу, не дожидаясь блокировки.
+# Память процесса: при нескольких процессах от гонки в одном диалоге защищает проверка в _save_turn.
+_active_users: set[int] = set()
+_state_lock = threading.Lock()
 
 
-def _acquire(conversation_id: int | None) -> None:
-    if conversation_id is None:
-        return
-    with _busy_lock:
-        if conversation_id in _busy:
+def _acquire(user_id: int) -> None:
+    with _state_lock:
+        if user_id in _active_users:
             raise HTTPException(429, "Предыдущее сообщение ещё обрабатывается, подождите ответа")
-        _busy.add(conversation_id)
+        _active_users.add(user_id)
 
 
-def _release(conversation_id: int | None) -> None:
-    if conversation_id is not None:
-        with _busy_lock:
-            _busy.discard(conversation_id)
+def _release(user_id: int) -> None:
+    with _state_lock:
+        _active_users.discard(user_id)
+
+
+# Готовые ответы по request_id: повтор запроса отдаёт сохранённый результат. Хранится 10 минут, в памяти процесса.
+_RECENT_TTL = 600
+_RECENT_MAX = 2000
+_recent: dict[tuple[int, object], tuple[float, str, ChatOut]] = {}
+
+
+def _replay(user_id: int, data: ChatIn) -> ChatOut | None:
+    """Готовый ответ на уже выполненный запрос с тем же request_id (или None)."""
+    if data.request_id is None:
+        return None
+    with _state_lock:
+        hit = _recent.get((user_id, data.request_id))
+    if hit is None or hit[0] < time.monotonic():
+        return None
+    if hit[1] != data.message:
+        raise HTTPException(422, "request_id уже использован для другого сообщения")
+    return hit[2]
+
+
+def _remember(user_id: int, data: ChatIn, out: ChatOut) -> None:
+    if data.request_id is None:
+        return
+    now = time.monotonic()
+    with _state_lock:
+        for key in [k for k, v in _recent.items() if v[0] < now]:
+            del _recent[key]
+        while len(_recent) >= _RECENT_MAX:  # самый старый уходит первым (словарь хранит порядок вставки)
+            del _recent[next(iter(_recent))]
+        _recent[(user_id, data.request_id)] = (now + _RECENT_TTL, data.message, out)
 
 
 @dataclass
@@ -108,6 +141,14 @@ class _Turn:
 
 def _prepare_turn(db: Session, user_id: int, data: ChatIn) -> _Turn:
     """Проверки и чтение истории. В конце транзакция закрывается: пока модель думает, соединение свободно."""
+    if not settings.chat_enabled:
+        raise HTTPException(503, "Ассистент временно отключён")
+    try:
+        check_budget(db, user_id)
+    except BudgetExceeded as e:
+        if e.scope == "global":
+            raise HTTPException(503, "Ассистент временно недоступен, попробуйте позже")
+        raise HTTPException(429, "Дневной лимит ассистента исчерпан, продолжите завтра")
     if not chat_limiter.hit(f"user:{user_id}"):
         raise HTTPException(429, "Слишком много сообщений, попробуйте позже")
 
@@ -161,13 +202,14 @@ def _discard_new_conversation(db: Session, conversation_id: int) -> None:
         log.exception("Не удалось удалить пустой диалог %s", conversation_id)
 
 
-def _run_and_save(db: Session, user_id: int, turn: _Turn, message: str, on_event: Callable[[dict], None] | None) -> ChatOut:
+def _run_and_save(db: Session, user_id: int, turn: _Turn, data: ChatIn, on_event: Callable[[dict], None] | None) -> ChatOut:
+    ctx = ToolContext(db=db, user_id=user_id)
     try:
         with llm_http_errors():
             result = run_turn(
-                ctx=ToolContext(db=db, user_id=user_id),
+                ctx=ctx,
                 history=turn.history,
-                message=message,
+                message=data.message,
                 on_event=on_event,
                 langsmith_extra={
                     # thread_id: LangSmith сам склеивает трейсы одного диалога во вкладке Threads.
@@ -185,19 +227,26 @@ def _run_and_save(db: Session, user_id: int, turn: _Turn, message: str, on_event
         if turn.created:
             _discard_new_conversation(db, turn.conversation_id)
         raise
-    return ChatOut(conversation_id=turn.conversation_id, reply=result.reply, actions=result.actions, run_id=result.run_id)
+    finally:
+        # Расход пишем всегда: вызовы модели оплачены, даже если ход закончился ошибкой
+        record_usage(user_id, ctx.units)
+    out = ChatOut(conversation_id=turn.conversation_id, reply=result.reply, actions=result.actions, run_id=result.run_id)
+    _remember(user_id, data, out)
+    return out
 
 
 @router.post("", response_model=ChatOut)
 def chat(data: ChatIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Ответ целиком одним JSON (удобно для Swagger и скриптов). Браузер использует /stream."""
     user_id = user.id
-    _acquire(data.conversation_id)
+    if (replay := _replay(user_id, data)) is not None:
+        return replay
+    _acquire(user_id)
     try:
         turn = _prepare_turn(db, user_id, data)
-        return _run_and_save(db, user_id, turn, data.message, on_event=None)
+        return _run_and_save(db, user_id, turn, data, on_event=None)
     finally:
-        _release(data.conversation_id)
+        _release(user_id)
 
 
 # Задачи стриминга держим ссылкой, иначе сборщик мусора мог бы оборвать их посреди хода
@@ -214,10 +263,15 @@ async def chat_stream(data: ChatIn, user: User = Depends(get_current_user), db: 
     """
     user_id = user.id
 
-    # Захват диалога и всё до создания задачи хода лежат в одном try: если браузер оборвёт соединение на
-    # любом await (корутину отменят), блокировка снимается. Иначе диалог остался бы «занятым» до перезапуска.
+    if (replay := _replay(user_id, data)) is not None:
+        async def replayed():
+            yield json.dumps({"type": "done", **replay.model_dump(mode="json")}, ensure_ascii=False) + "\n"
+        return StreamingResponse(replayed(), media_type="application/x-ndjson")
+
+    # Захват пользователя и всё до создания задачи хода лежат в одном try: если браузер оборвёт соединение на
+    # любом await (корутину отменят), блокировка снимается. Иначе человек остался бы «занятым» до перезапуска.
     # После создания задачи освобождает блокировку она сама (finally в work).
-    _acquire(data.conversation_id)
+    _acquire(user_id)
     try:
         turn = await run_in_threadpool(_prepare_turn, db, user_id, data)
         # Сессия запроса больше не нужна: не держим соединение с БД, пока идёт стрим
@@ -232,7 +286,7 @@ async def chat_stream(data: ChatIn, user: User = Depends(get_current_user), db: 
         def work() -> None:
             try:
                 with SessionLocal() as work_db:  # своя сессия: сессия запроса к этому моменту закрыта
-                    out = _run_and_save(work_db, user_id, turn, data.message, on_event=emit)
+                    out = _run_and_save(work_db, user_id, turn, data, on_event=emit)
                 emit({"type": "done", **out.model_dump(mode="json")})
             except HTTPException as e:
                 emit({"type": "error", "status": e.status_code, "detail": e.detail})
@@ -240,16 +294,16 @@ async def chat_stream(data: ChatIn, user: User = Depends(get_current_user), db: 
                 log.exception("chat stream failed")
                 emit({"type": "error", "status": 500, "detail": "Внутренняя ошибка сервера"})
             finally:
-                _release(data.conversation_id)
+                _release(user_id)
                 emit(None)  # конец потока
 
         # Задача создаётся сразу, а не при первом чтении ответа: даже если браузер закроет соединение,
-        # ход дойдёт до конца, запишется в историю и освободит диалог.
+        # ход дойдёт до конца, запишется в историю и освободит пользователя.
         task = asyncio.create_task(run_in_threadpool(work))
         _stream_tasks.add(task)
         task.add_done_callback(_stream_tasks.discard)
     except BaseException:
-        _release(data.conversation_id)
+        _release(user_id)
         raise
 
     async def events():
@@ -274,7 +328,7 @@ def feedback(data: FeedbackIn, user: User = Depends(get_current_user), db: Sessi
     global _langsmith
     try:
         _langsmith = _langsmith or Client()
-        _langsmith.create_feedback(data.run_id, "user_score", score=data.score, comment=data.comment)
+        _langsmith.create_feedback(data.run_id, "user_score", score=data.score, comment=scrub(data.comment) if data.comment else None)
     except Exception as e:  # оценка вспомогательная: сбой LangSmith не должен ломать магазин
         log.error("LangSmith feedback: %s", e)
         raise HTTPException(502, "Не удалось сохранить оценку")

@@ -21,6 +21,14 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models import Order, Product
+from app.services import tracing
+
+
+# Описание товара доходит до модели как есть, а текст там может писать кто угодно (в том числе LLM по подсказке
+# редактора). Длинный текст это и лишние токены, и место для спрятанных «указаний», поэтому режем.
+MAX_DESCRIPTION_CHARS = 500
+# Сколько РАЗНЫХ кнопок покупки можно показать под одним ответом
+MAX_BUY_BUTTONS = 3
 
 
 def money(cents: int) -> str:
@@ -137,6 +145,8 @@ class ToolContext:
     user_id: int
     # Действия для интерфейса (кнопки). Заполняются только кодом инструментов, а не текстом модели
     actions: list[dict] = field(default_factory=list)
+    # Сколько «условных токенов» (app/services/budget.py) израсходовал ход; считает цикл в chat.py
+    units: float = 0.0
 
 
 class ToolError(Exception):
@@ -144,7 +154,7 @@ class ToolError(Exception):
 
 
 def _product_dict(p: Product) -> dict:
-    return {"id": p.id, "name": p.name, "category": p.category, "description": p.description, "price": money(p.price_cents)}
+    return {"id": p.id, "name": p.name, "category": p.category, "description": p.description[:MAX_DESCRIPTION_CHARS], "price": money(p.price_cents)}
 
 
 # Список категорий почти не меняется, а нужен каждому поиску: держим в памяти на минуту,
@@ -231,9 +241,16 @@ def _propose_purchase(ctx: ToolContext, args: ProposePurchaseIn) -> dict:
     if not product:
         raise ToolError(f"Товар с id {args.product_id} не найден. Найди id через search_products.")
     total = money(product.price_cents * args.quantity)
-    ctx.actions.append(
-        {"type": "buy", "product_id": product.id, "product_name": product.name, "quantity": args.quantity, "total": total}
-    )
+    action = {"type": "buy", "product_id": product.id, "product_name": product.name, "quantity": args.quantity, "total": total}
+    same = next((i for i, a in enumerate(ctx.actions) if a["product_id"] == product.id), None)
+    if same is not None:
+        ctx.actions[same] = action  # повторное предложение того же товара заменяет кнопку, а не плодит новые
+    elif len(ctx.actions) >= MAX_BUY_BUTTONS:
+        # Без потолка текст из описания товара мог бы заставить модель завалить пользователя кнопками.
+        # Платит человек, но лишние кнопки это шум и риск нажать не то.
+        raise ToolError(f"Под одним ответом можно показать не больше {MAX_BUY_BUTTONS} кнопок покупки. Предложи остальное отдельным сообщением.")
+    else:
+        ctx.actions.append(action)
     return {
         "status": "shown_to_user",
         "product": product.name,
@@ -253,7 +270,7 @@ _HANDLERS = {
 
 # Каждый вызов инструмента становится отдельным span (run_type="tool") в LangSmith.
 # process_inputs: в трейс кладём только имя и аргументы, а не объект сессии БД.
-@traceable(run_type="tool", name="chat_tool", process_inputs=lambda i: {"name": i["name"], "input": i["tool_input"]})
+@traceable(run_type="tool", name="chat_tool", client=tracing.client, process_inputs=lambda i: {"name": i["name"], "input": i["tool_input"]})
 def execute_tool(name: str, tool_input: object, ctx: ToolContext) -> tuple[str, bool]:
     """Возвращает (текст для модели, is_error). Никогда не бросает исключений наружу."""
     handler = _HANDLERS.get(name)

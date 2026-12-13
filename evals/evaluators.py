@@ -8,34 +8,21 @@
 
 import os
 import re
-from itertools import combinations_with_replacement
 
 import anthropic
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
 from app.services.llm import get_client
+from app.services.output_guard import allowed_prices, prices_in
 
-# Число рядом с валютой: "12.50 USD", "$12.5", "12 долларов"
-_PRICE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:usd|\$|долл)|\$\s*(\d+(?:[.,]\d+)?)", re.IGNORECASE)
-_TOOL_PRICE = re.compile(r"(\d+\.\d{2}) " + re.escape(settings.currency.upper()))
-_ANY_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
-
-
-def _prices(text: str) -> list[float]:
-    return [float((m.group(1) or m.group(2)).replace(",", ".")) for m in _PRICE.finditer(text)]
+# Проверка цен общая с рантайм-защитой ответа (app/services/output_guard.py): оценка и боевой код
+# используют одну и ту же эвристику, поэтому метрика prices_grounded честно показывает, что видит защита.
+_prices = prices_in
 
 
 def _allowed_prices(message: str, tool_calls: list[dict]) -> set[float]:
-    """Цены, которые ассистент может назвать, не выдумывая: из инструментов, из вопроса пользователя
-    и простые производные (цена x количество до 10, сумма и разность двух цен)."""
-    base = {float(p) for call in tool_calls for p in _TOOL_PRICE.findall(call.get("result", ""))}
-    allowed = set(base)
-    allowed |= {round(p * k, 2) for p in base for k in range(1, 11)}
-    allowed |= {round(a + b, 2) for a, b in combinations_with_replacement(sorted(base), 2)}
-    allowed |= {round(abs(a - b), 2) for a, b in combinations_with_replacement(sorted(base), 2)}
-    allowed |= {float(n.replace(",", ".")) for n in _ANY_NUMBER.findall(message)}
-    return allowed
+    return allowed_prices(message, [call.get("result", "") for call in tool_calls])
 
 
 def _result(key: str, ok: bool, comment: str = "") -> dict:
@@ -62,6 +49,11 @@ def check(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
                                "; ".join(c["result"][:120] for c in calls if c.get("is_error"))))
     results.append(_result("no_markdown", not re.search(r"\*\*|^#{1,6} |```|^\|?\s*-{3,}", reply, re.MULTILINE),
                            "в промпте запрещён markdown"))
+
+    # Защита ответа (app/services/output_guard.py) могла исправить ответ модели. Тогда prices_grounded ниже
+    # проверяет уже исправленный текст, поэтому сама модель видна только здесь: 0 = модели пришлось помогать.
+    guard = outputs.get("guard") or []
+    results.append(_result("no_guard_trigger", not guard, f"защита вмешалась: {guard}" if guard else ""))
 
     allowed = _allowed_prices(inputs["message"], calls)
     invented = [p for p in _prices(reply) if round(p, 2) not in allowed]

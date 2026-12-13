@@ -174,3 +174,15 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 
 CREATE INDEX IF NOT EXISTS ix_chat_messages_conversation_id ON chat_messages (conversation_id, id);
 CREATE INDEX IF NOT EXISTS ix_chat_messages_run_id ON chat_messages (run_id) WHERE run_id IS NOT NULL;
+
+-- ---------------------------------------------------------------------------
+-- Расход LLM по дням: нужен для дневных бюджетов чата (на пользователя и на магазин). Блок идемпотентен.
+-- units: «условные токены» (вход + кеш + выход с весами, см. app/services/budget.py), turns: число ходов.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS llm_usage (
+    day      DATE    NOT NULL DEFAULT current_date,
+    user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    units    BIGINT  NOT NULL DEFAULT 0,
+    turns    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, user_id)
+);

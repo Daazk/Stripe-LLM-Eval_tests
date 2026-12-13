@@ -44,6 +44,16 @@ class Settings(BaseSettings):
     chat_max_messages: int = 60  # записей в одном диалоге (с учётом вызовов инструментов)
     chat_retention_days: int = 30  # диалоги без новых сообщений дольше этого срока удаляются
     chat_max_steps: int = 6  # сколько раз за один ответ модель может вызвать инструменты
+    # Выключатель: CHAT_ENABLED=false отвечает на сообщения чата 503, остальной магазин работает
+    chat_enabled: bool = True
+    # Потолок времени одного хода. Таймаут вызова модели (60 с) и повторы SDK без него могли бы
+    # растянуть ход на минуты, а пользователь всё это время занимает поток и соединение
+    chat_turn_timeout_seconds: int = 90
+    # Дневные бюджеты в «условных токенах» (см. app/services/budget.py): на пользователя и на весь магазин
+    chat_user_daily_units: int = 300_000
+    chat_global_daily_units: int = 5_000_000
+    # Регистраций с одного IP в час (защита от массового создания аккаунтов ради обхода лимитов)
+    register_per_ip_per_hour: int = 10
 
     @property
     def cookie_secure(self) -> bool:

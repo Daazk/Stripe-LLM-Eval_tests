@@ -16,6 +16,7 @@ from langsmith.wrappers import wrap_anthropic
 from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import settings
+from app.services import tracing
 
 log = logging.getLogger("uvicorn.error")
 
@@ -47,6 +48,10 @@ class LLMRefused(RuntimeError):
     """Модель отказалась отвечать (срабатывание классификаторов безопасности)."""
 
 
+class LLMTimeout(RuntimeError):
+    """Ход не уложился в chat_turn_timeout_seconds."""
+
+
 class LLMBadOutput(RuntimeError):
     """Ответ обрезан или не прошёл проверку схемы."""
 
@@ -62,7 +67,10 @@ def get_client() -> anthropic.Anthropic:
     if _client is None:
         # timeout и max_retries: запрос не повиснет надолго, а при сбое сети или 429/5xx
         # SDK сам повторит его с паузой (писать свой цикл повторов не нужно).
-        _client = wrap_anthropic(anthropic.Anthropic(api_key=key, timeout=60.0, max_retries=2))
+        _client = wrap_anthropic(
+            anthropic.Anthropic(api_key=key, timeout=60.0, max_retries=2),
+            tracing_extra={"client": tracing.client} if tracing.client else None,
+        )
     return _client
 
 
@@ -77,7 +85,7 @@ def _user_message(name: str, current: str, hints: str) -> str:
     )
 
 
-@traceable(name="generate_product_description", run_type="chain", tags=["product-description"])
+@traceable(name="generate_product_description", run_type="chain", tags=["product-description"], client=tracing.client)
 def generate_description(name: str, current: str, hints: str) -> DescriptionDraft:
     """Один вызов модели со структурированным ответом.
 

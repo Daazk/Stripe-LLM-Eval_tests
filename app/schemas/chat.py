@@ -8,6 +8,9 @@ class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
     # None = начать новый диалог. Диалог должен принадлежать текущему пользователю.
     conversation_id: int | None = None
+    # Необязательный id запроса от браузера. Повтор с тем же id (двойная отправка, повтор после обрыва связи)
+    # не запускает ход заново: сервер отдаёт уже готовый ответ. Расходы и история не удваиваются.
+    request_id: UUID | None = None
 
 
 class ChatAction(BaseModel):

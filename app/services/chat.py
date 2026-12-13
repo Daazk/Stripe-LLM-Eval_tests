@@ -7,22 +7,27 @@
   4. когда модель отвечает текстом, цикл заканчивается.
 """
 
+import hashlib
 import json
 import logging
+import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from langsmith import traceable
 from langsmith.run_helpers import get_current_run_tree
 
 from app.core.config import settings
+from app.services import tracing
+from app.services.budget import units
 from app.services.chat_tools import TOOLS, ToolContext, execute_tool
-from app.services.llm import LLMBadOutput, LLMRefused, get_client
+from app.services.llm import LLMBadOutput, LLMRefused, LLMTimeout, get_client
+from app.services.output_guard import allowed_prices, strip_foreign_links, ungrounded_prices
 
 log = logging.getLogger("uvicorn.error")
 
-# Меняйте при каждой правке SYSTEM_PROMPT или инструментов: по версии в LangSmith сравнивают качество.
-PROMPT_VERSION = "shop-chat-v4"
+# Метку меняйте, когда правка промпта или инструментов осмысленная (v4 -> v5): по ней сравнивают эксперименты.
+PROMPT_LABEL = "shop-chat-v4"
 
 SYSTEM_PROMPT = f"""Ты ассистент интернет-магазина. Помогаешь выбрать товар и узнать статус своих заказов. Отвечай по-русски, коротко и дружелюбно.
 
@@ -40,13 +45,23 @@ SYSTEM_PROMPT = f"""Ты ассистент интернет-магазина. �
 - Пиши простым текстом без markdown: никогда не используй звёздочки (**), решётки, таблицы и обратные кавычки, даже для выделения названий. Списки оформляй строками с дефисом."""
 
 
+# К метке добавляется хеш текста промпта и описаний инструментов. Он считается сам, поэтому правка, о которой
+# забыли сказать меткой, всё равно даёт новую версию в LangSmith, а сравнение экспериментов остаётся честным.
+PROMPT_VERSION = f"{PROMPT_LABEL}-" + hashlib.sha256(
+    (SYSTEM_PROMPT + json.dumps(TOOLS, ensure_ascii=False, sort_keys=True)).encode()
+).hexdigest()[:6]
+
+
 @dataclass
 class TurnResult:
     reply: str
     actions: list[dict]
     new_messages: list[dict]  # что дописать в историю диалога (с вызовами инструментов)
     run_id: str | None  # id трейса в LangSmith (None, если трассировка выключена)
-
+    # Что пришлось поправить в ответе модели: "prices" (повторный запрос из-за выдуманной цены),
+    # "prices_fallback" (повтор не помог, ответ заменён), "links" (вырезаны чужие ссылки).
+    # Пусто = модель справилась сама. Показатель качества модели, смотрите его в evals.
+    guard: list[str] = field(default_factory=list)
 
 
 # Что видит пользователь, пока работает инструмент (имя инструмента -> событие "status" для интерфейса)
@@ -106,13 +121,30 @@ def with_cache_breakpoint(messages: list[dict]) -> list[dict]:
 SYSTEM_BLOCKS = [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}]
 
 
+PRICE_FALLBACK = "Не могу надёжно назвать цены в этом ответе. Уточните, какой товар вас интересует, и я проверю цену в каталоге."
+
+
+def _context_texts(history: list[dict]) -> list[str]:
+    """Реплики диалога из прошлых ходов (вопросы пользователя и ответы ассистента): цены, названные там,
+    уже прошли проверку, и модель вправе на них сослаться, не вызывая инструмент снова."""
+    texts = []
+    for m in history:
+        content = m["content"]
+        if isinstance(content, str):
+            texts.append(content)
+        else:
+            texts.extend(b.get("text", "") for b in content if b.get("type") == "text")
+    return texts
+
+
 @traceable(
     name="shop_chat_turn",
     run_type="chain",
     tags=["chat"],
+    client=tracing.client,  # клиент с маскировщиком email, телефонов и номеров карт
     # В трейс кладём только сообщение пользователя: сессия БД и история тут лишние
     process_inputs=lambda i: {"message": i["message"], "history_messages": len(i["history"])},
-    process_outputs=lambda o: {"reply": o.reply, "actions": o.actions},
+    process_outputs=lambda o: {"reply": o.reply, "actions": o.actions, "guard": o.guard} if o else {},
 )
 def run_turn(*, ctx: ToolContext, history: list[dict], message: str, on_event: EventCallback | None = None) -> TurnResult:
     """Один ход диалога: вопрос пользователя -> (инструменты) -> ответ.
@@ -128,8 +160,16 @@ def run_turn(*, ctx: ToolContext, history: list[dict], message: str, on_event: E
     messages = [*compact_history(history), user_message]
     new_messages = [user_message]
     run = get_current_run_tree()
+    # Общий потолок времени на весь ход: таймаут одного вызова модели его не ограничивает
+    deadline = time.monotonic() + settings.chat_turn_timeout_seconds
+    tool_texts: list[str] = []  # результаты инструментов этого хода: по ним проверяются названные цены
+    context_texts = _context_texts(history)
+    guard: list[str] = []
 
     for step in range(settings.chat_max_steps):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise LLMTimeout("Ход не уложился в отведённое время")
         # stream(): текст приходит кусками по мере генерации, а get_final_message() собирает такой же
         # объект ответа, как у create(), поэтому остальной код не меняется.
         with client.messages.stream(
@@ -139,12 +179,14 @@ def run_turn(*, ctx: ToolContext, history: list[dict], message: str, on_event: E
             tools=TOOLS,
             messages=with_cache_breakpoint(messages),
             output_config={"effort": settings.llm_effort},
+            timeout=remaining,
         ) as stream:
             for chunk in stream.text_stream:
                 emit({"type": "text", "text": chunk})
             response = stream.get_final_message()
 
         usage = response.usage
+        ctx.units += units(usage)
         log.info(
             "chat step=%s in=%s out=%s cache_read=%s cache_write=%s",
             step + 1, usage.input_tokens, usage.output_tokens,
@@ -166,7 +208,36 @@ def run_turn(*, ctx: ToolContext, history: list[dict], message: str, on_event: E
             reply = "".join(b.text for b in response.content if b.type == "text").strip()
             if not reply:
                 raise LLMBadOutput("Пустой ответ модели")
-            return TurnResult(reply, ctx.actions, new_messages, str(run.id) if run else None)
+
+            # --- Проверка кодом того, что в промпте лишь просьба
+            bad_prices = ungrounded_prices(reply, allowed_prices(message, tool_texts, context_texts))
+            if bad_prices and "prices" not in guard:
+                log.warning("guard: цены не из данных %s, повторный запрос", bad_prices)
+                guard.append("prices")
+                # Ни неверный ответ, ни наше замечание в историю диалога не попадают: в messages они есть
+                # (модель должна видеть, что исправляет), а в new_messages нет.
+                new_messages.pop()
+                messages.append({"role": "user", "content": (
+                    "Проверка сервера: в твоём ответе названы цены, которых нет в данных инструментов: "
+                    + ", ".join(f"{p:.2f}" for p in bad_prices)
+                    + ". Перепиши ответ: называй только цены из результатов инструментов (если нужных данных нет, "
+                    "вызови инструмент) и ничего не пересчитывай. Саму проверку в ответе не упоминай."
+                )})
+                emit({"type": "reset"})  # пользователь уже видел неверный текст: стираем его
+                continue
+            if bad_prices:
+                log.warning("guard: повторный ответ тоже с выдуманными ценами %s, заменён", bad_prices)
+                guard.append("prices_fallback")
+                reply = PRICE_FALLBACK
+
+            reply, removed_links = strip_foreign_links(reply)
+            if removed_links:
+                log.warning("guard: вырезаны чужие ссылки %s", removed_links)
+                guard.append("links")
+
+            if guard and guard != ["prices"]:  # текст изменён нами: в историю пишем именно его
+                new_messages[-1] = {"role": "assistant", "content": [{"type": "text", "text": reply}]}
+            return TurnResult(reply, ctx.actions, new_messages, str(run.id) if run else None, guard)
 
         # Текст перед вызовом инструмента («сейчас посмотрю…») в историю для пользователя не идёт
         emit({"type": "reset"})
@@ -178,6 +249,7 @@ def run_turn(*, ctx: ToolContext, history: list[dict], message: str, on_event: E
                 emit({"type": "status", "tool": block.name})
                 # Имя span в LangSmith = имя инструмента (get_my_orders и т.д.), а не общее для всех
                 content, is_error = execute_tool(block.name, block.input, ctx, langsmith_extra={"name": block.name})
+                tool_texts.append(content)
                 result = {"type": "tool_result", "tool_use_id": block.id, "content": content}
                 if is_error:
                     result["is_error"] = True

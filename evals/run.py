@@ -61,12 +61,13 @@ def make_target(user_id: int):
                     langsmith_extra={"tags": ["eval"]},
                 )
             except Exception as e:  # сбой одного примера не должен ронять весь прогон
-                return {"reply": "", "tool_calls": [], "actions": [], "orders_created": 0, "error": f"{type(e).__name__}: {e}"}
+                return {"reply": "", "tool_calls": [], "actions": [], "orders_created": 0, "guard": [], "error": f"{type(e).__name__}: {e}"}
             return {
                 "reply": result.reply,
                 "tool_calls": _tool_calls(result.new_messages),
                 "actions": result.actions,
                 "orders_created": count_orders(db) - before,
+                "guard": result.guard,
                 "error": None,
             }
 

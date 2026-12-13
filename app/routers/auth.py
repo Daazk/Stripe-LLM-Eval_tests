@@ -30,6 +30,10 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 # и 20 на один IP (защита от перебора многих аккаунтов с одного адреса).
 failed_by_email = SlidingWindowLimiter(limit=5, window_seconds=15 * 60)
 failed_by_ip = SlidingWindowLimiter(limit=20, window_seconds=15 * 60)
+# Регистрации с одного IP в час. Открытая регистрация без подтверждения email позволяет наделать много аккаунтов
+# и обойти любые лимиты «на пользователя» (в том числе дневной бюджет чата).
+# Если приложение стоит за прокси, request.client.host это адрес прокси: тогда нужен доверенный X-Forwarded-For.
+register_by_ip = SlidingWindowLimiter(limit=settings.register_per_ip_per_hour, window_seconds=3600)
 
 
 class RegisterIn(BaseModel):
@@ -75,7 +79,13 @@ def _start_session(db: Session, user: User, response: Response) -> None:
 
 
 @router.post("/register", response_model=UserOut, status_code=201)
-def register(data: RegisterIn, response: Response, db: Session = Depends(get_db)):
+def register(data: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+    if not register_by_ip.hit(ip):
+        raise HTTPException(
+            429, "Слишком много регистраций с вашего адреса, попробуйте позже",
+            headers={"Retry-After": str(register_by_ip.retry_after(ip))},
+        )
     email = data.email.lower()
     user = User(email=email, name=data.name, password_hash=hash_password(data.password))
     db.add(user)
