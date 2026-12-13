@@ -67,6 +67,14 @@ function rateButtons(runId) {
   return wrap;
 }
 
+// Что показываем, пока работает инструмент
+const TOOL_STATUS = {
+  search_products: "Ищу в каталоге…",
+  get_product: "Смотрю товар…",
+  get_my_orders: "Смотрю ваши заказы…",
+  propose_purchase: "Готовлю покупку…",
+};
+
 $("chat-form").onsubmit = async (event) => {
   event.preventDefault();
   const input = $("chat-input");
@@ -76,23 +84,44 @@ $("chat-form").onsubmit = async (event) => {
   input.value = "";
   $("chat-send").disabled = true;
   addMessage("user", text);
-  const waiting = addMessage("bot pending", "Печатает…");
+  const bubble = addMessage("bot pending", "Печатает…");
+  let streamed = "";
+  let finished = false;
+
+  const show = (content, pending) => {
+    bubble.classList.toggle("pending", pending);
+    bubble.textContent = content;
+    log().scrollTop = log().scrollHeight;
+  };
+
   try {
-    const out = await api("/api/chat", {
-      method: "POST",
-      body: JSON.stringify({ message: text, conversation_id: conversationId }),
+    await apiStream("/api/chat/stream", { message: text, conversation_id: conversationId }, (ev) => {
+      if (ev.type === "text") {
+        streamed += ev.text;
+        show(streamed, false);
+      } else if (ev.type === "reset") {
+        // Показанный текст был вступлением к вызову инструмента: стираем его
+        streamed = "";
+        show("Печатает…", true);
+      } else if (ev.type === "status") {
+        show(TOOL_STATUS[ev.tool] || "Работаю…", true);
+      } else if (ev.type === "error") {
+        throw Object.assign(new Error(ev.detail), { status: ev.status });
+      } else if (ev.type === "done") {
+        finished = true;
+        conversationId = ev.conversation_id;
+        show(ev.reply, false); // итоговый текст от сервера: он же сохранён в истории
+        const extras = el("div", { className: "msg-actions" });
+        ev.actions.filter((a) => a.type === "buy").forEach((a) => extras.append(buyButton(a)));
+        if (ev.run_id) extras.append(rateButtons(ev.run_id));
+        if (extras.childNodes.length) bubble.append(extras);
+        // Заказ мог появиться/измениться: обновим таблицу
+        loadOrders().catch(showError);
+      }
     });
-    conversationId = out.conversation_id;
-    waiting.classList.remove("pending");
-    waiting.textContent = out.reply;
-    const extras = el("div", { className: "msg-actions" });
-    out.actions.filter((a) => a.type === "buy").forEach((a) => extras.append(buyButton(a)));
-    if (out.run_id) extras.append(rateButtons(out.run_id));
-    if (extras.childNodes.length) waiting.append(extras);
-    // Заказ мог появиться/измениться: обновим таблицу
-    loadOrders().catch(showError);
+    if (!finished) throw new Error("Соединение прервалось. Обновите страницу: ответ мог сохраниться");
   } catch (e) {
-    waiting.remove();
+    bubble.remove();
     showError(e);
     if (e.status === 404 || e.status === 409) resetChat(); // диалог пропал или переполнен
   } finally {

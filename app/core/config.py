@@ -31,7 +31,8 @@ class Settings(BaseSettings):
 
     # --- LLM ---
     anthropic_api_key: str = ""
-    llm_model: str = "claude-opus-5-5"
+    # Для чата по каталогу хватает haiku (проверено evals): он заметно быстрее и дешевле opus
+    llm_model: str = "claude-haiku-5-5"
     # Глубина размышлений модели: low | medium | high | xhigh | max. Для короткого текста хватает low
     llm_effort: str = "low"
     llm_max_tokens: int = 4000

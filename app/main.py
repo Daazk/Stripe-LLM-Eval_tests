@@ -78,6 +78,11 @@ async def security_layer(request: Request, call_next):
         response.headers["Strict-Transport-Security"] = "max-age=31536000"  # только HTTPS
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"  # ответы API (заказы) не кэшируются
+    elif request.url.path.startswith("/static/") or request.url.path in ("/", "/success", "/cancel"):
+        # Без этого заголовка браузер по Last-Modified сам решает, сколько хранить файл, и после правки может
+        # неделю показывать старый chat.js вместе с новым common.js. no-cache: каждый раз спросить сервер
+        # (ETag), а если файл не менялся, получить короткий ответ 304 без тела.
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 

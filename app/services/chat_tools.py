@@ -10,6 +10,7 @@
 """
 
 import json
+import time
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -146,19 +147,37 @@ def _product_dict(p: Product) -> dict:
     return {"id": p.id, "name": p.name, "category": p.category, "description": p.description, "price": money(p.price_cents)}
 
 
-def _resolve_category(ctx: ToolContext, name: str, known: list[str]) -> str:
+# Список категорий почти не меняется, а нужен каждому поиску: держим в памяти на минуту,
+# чтобы не делать лишний SELECT DISTINCT на каждый вызов инструмента.
+_CATEGORIES_TTL = 60.0
+_categories_cache: tuple[float, list[str]] | None = None
+
+
+def _known_categories(ctx: ToolContext, *, refresh: bool = False) -> list[str]:
+    global _categories_cache
+    now = time.monotonic()
+    if refresh or _categories_cache is None or now - _categories_cache[0] > _CATEGORIES_TTL:
+        names = list(ctx.db.scalars(select(Product.category).distinct().order_by(Product.category)))
+        _categories_cache = (now, names)
+    return _categories_cache[1]
+
+
+def _resolve_category(ctx: ToolContext, name: str) -> str:
     """Приводит название от модели к настоящему («одежда» -> «Одежда»). Неизвестное это ошибка с подсказкой."""
-    for category in known:
-        if category.casefold() == name.strip().casefold():
-            return category
+    wanted = name.strip().casefold()
+    # Если категории нет в кеше, один раз перечитываем из БД: свежедобавленная категория не должна давать ошибку
+    for known in (_known_categories(ctx), _known_categories(ctx, refresh=True)):
+        for category in known:
+            if category.casefold() == wanted:
+                return category
     raise ToolError(f"Категории «{name}» нет. Доступные категории: {', '.join(known)}.")
 
 
 def _search_products(ctx: ToolContext, args: SearchProductsIn) -> dict:
-    # Список категорий берём из БД, а не зашиваем в код: новые категории работают без правки инструмента
-    known = list(ctx.db.scalars(select(Product.category).distinct().order_by(Product.category)))
     order = {"id": Product.id, "price_asc": Product.price_cents, "price_desc": Product.price_cents.desc()}[args.order_by]
-    query = select(Product).order_by(order, Product.id).limit(args.limit)
+    # count(*) OVER () считается по всем подходящим строкам ДО limit, поэтому total_matches приходит
+    # в том же запросе, что и товары (раньше это был отдельный COUNT).
+    query = select(Product, func.count().over()).order_by(order, Product.id).limit(args.limit)
     if args.query:
         # icontains + autoescape: символы % и _ в запросе не работают как шаблон
         query = query.where(
@@ -167,14 +186,15 @@ def _search_products(ctx: ToolContext, args: SearchProductsIn) -> dict:
     if args.max_price is not None:
         query = query.where(Product.price_cents <= int(args.max_price * 100))
     if args.category:
-        query = query.where(Product.category == _resolve_category(ctx, args.category, known))
-    products = ctx.db.scalars(query).all()
+        query = query.where(Product.category == _resolve_category(ctx, args.category))
+    rows = ctx.db.execute(query).all()
+    products = [row[0] for row in rows]
     # Без total_matches модель считала бы, что 10 показанных товаров и есть весь каталог
-    total = ctx.db.scalar(select(func.count()).select_from(query.order_by(None).limit(None).offset(None).subquery()))
+    total = rows[0][1] if rows else 0
     result = {"count": len(products), "total_matches": total, "products": [_product_dict(p) for p in products]}
     if not args.category:
         # Подсказка на следующий вызов: модель узнаёт настоящие названия и может сузить поиск
-        result["available_categories"] = known
+        result["available_categories"] = _known_categories(ctx)
     return result
 
 

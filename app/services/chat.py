@@ -7,7 +7,9 @@
   4. когда модель отвечает текстом, цикл заканчивается.
 """
 
+import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from langsmith import traceable
@@ -47,6 +49,63 @@ class TurnResult:
 
 
 
+# Что видит пользователь, пока работает инструмент (имя инструмента -> событие "status" для интерфейса)
+EventCallback = Callable[[dict], None]
+
+# Вместо результатов инструментов из прошлых ходов. Финальный ответ ассистента уже пересказывает
+# их суть, а свежие данные модель запросит заново (это требует системный промпт).
+STALE_RESULT = json.dumps(
+    {"note": "Подробности убраны для экономии: то, что ты показал пользователю, есть в твоём ответе выше. Для актуальных данных вызови инструмент снова."},
+    ensure_ascii=False,
+)
+
+
+def compact_history(history: list[dict]) -> list[dict]:
+    """Укорачивает историю ЗАВЕРШЁННЫХ ходов перед отправкой модели (в БД остаётся полная версия).
+
+    Что убираем:
+      * thinking-блоки: они нужны модели только внутри текущего хода, между шагами цикла;
+      * содержимое tool_result: это самая тяжёлая часть (JSON по 10 товаров с описаниями), а ответ
+        ассистента уже содержит всё важное. Пары tool_use / tool_result остаются на месте, поэтому
+        история валидна для API.
+    Правило не зависит от номера хода (всегда одно и то же для одного сообщения), поэтому префикс
+    запроса не меняется от хода к ходу, и prompt caching продолжает попадать в кеш.
+    """
+    out = []
+    for message in history:
+        content = message["content"]
+        if not isinstance(content, list):
+            out.append(message)
+            continue
+        blocks = []
+        for block in content:
+            kind = block.get("type")
+            if kind in ("thinking", "redacted_thinking"):
+                continue
+            if kind == "tool_result":
+                block = {**block, "content": STALE_RESULT}
+            blocks.append(block)
+        out.append({"role": message["role"], "content": blocks})
+    return out
+
+
+def with_cache_breakpoint(messages: list[dict]) -> list[dict]:
+    """Копия сообщений с меткой кеша на последнем блоке. Всё, что стоит до метки, API считает один раз
+    и дальше читает из кеша (дешевле и быстрее). Копия нужна, чтобы метка не попала в историю в БД.
+
+    Последнее сообщение у нас всегда role=user (вопрос или пачка tool_result), а на таких блоках метка допустима.
+    """
+    last = messages[-1]
+    content = last["content"]
+    blocks = [{"type": "text", "text": content}] if isinstance(content, str) else [dict(b) for b in content]
+    blocks[-1]["cache_control"] = {"type": "ephemeral"}
+    return [*messages[:-1], {"role": last["role"], "content": blocks}]
+
+
+# Метка на системном промпте кеширует и инструменты (они в запросе идут раньше системного промпта)
+SYSTEM_BLOCKS = [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}]
+
+
 @traceable(
     name="shop_chat_turn",
     run_type="chain",
@@ -55,21 +114,41 @@ class TurnResult:
     process_inputs=lambda i: {"message": i["message"], "history_messages": len(i["history"])},
     process_outputs=lambda o: {"reply": o.reply, "actions": o.actions},
 )
-def run_turn(*, ctx: ToolContext, history: list[dict], message: str) -> TurnResult:
+def run_turn(*, ctx: ToolContext, history: list[dict], message: str, on_event: EventCallback | None = None) -> TurnResult:
+    """Один ход диалога: вопрос пользователя -> (инструменты) -> ответ.
+
+    on_event получает события для стриминга в интерфейс (None = не нужно, как в evals):
+      {"type": "text", "text": "..."}   очередная часть ответа модели;
+      {"type": "reset"}                 текст этого шага был вступлением к вызову инструмента: показанное стереть;
+      {"type": "status", "tool": "..."} запускается инструмент.
+    """
+    emit = on_event or (lambda event: None)
     client = get_client()
     user_message = {"role": "user", "content": message}
-    messages = [*history, user_message]
+    messages = [*compact_history(history), user_message]
     new_messages = [user_message]
     run = get_current_run_tree()
 
     for step in range(settings.chat_max_steps):
-        response = client.messages.create(
+        # stream(): текст приходит кусками по мере генерации, а get_final_message() собирает такой же
+        # объект ответа, как у create(), поэтому остальной код не меняется.
+        with client.messages.stream(
             model=settings.llm_model,
             max_tokens=settings.llm_max_tokens,
-            system=SYSTEM_PROMPT,
+            system=SYSTEM_BLOCKS,
             tools=TOOLS,
-            messages=messages,
+            messages=with_cache_breakpoint(messages),
             output_config={"effort": settings.llm_effort},
+        ) as stream:
+            for chunk in stream.text_stream:
+                emit({"type": "text", "text": chunk})
+            response = stream.get_final_message()
+
+        usage = response.usage
+        log.info(
+            "chat step=%s in=%s out=%s cache_read=%s cache_write=%s",
+            step + 1, usage.input_tokens, usage.output_tokens,
+            usage.cache_read_input_tokens or 0, usage.cache_creation_input_tokens or 0,
         )
 
         # Причину остановки проверяем до чтения content
@@ -87,19 +166,25 @@ def run_turn(*, ctx: ToolContext, history: list[dict], message: str) -> TurnResu
             reply = "".join(b.text for b in response.content if b.type == "text").strip()
             if not reply:
                 raise LLMBadOutput("Пустой ответ модели")
-            log.info("chat step=%s in=%s out=%s", step + 1, response.usage.input_tokens, response.usage.output_tokens)
             return TurnResult(reply, ctx.actions, new_messages, str(run.id) if run else None)
+
+        # Текст перед вызовом инструмента («сейчас посмотрю…») в историю для пользователя не идёт
+        emit({"type": "reset"})
 
         # Все tool_result возвращаем ОДНИМ сообщением (параллельные вызовы допустимы)
         results = []
         for block in response.content:
             if block.type == "tool_use":
+                emit({"type": "status", "tool": block.name})
                 # Имя span в LangSmith = имя инструмента (get_my_orders и т.д.), а не общее для всех
                 content, is_error = execute_tool(block.name, block.input, ctx, langsmith_extra={"name": block.name})
                 result = {"type": "tool_result", "tool_use_id": block.id, "content": content}
                 if is_error:
                     result["is_error"] = True
                 results.append(result)
+        # Инструменты только читают. Завершаем транзакцию, чтобы пока модель думает, соединение с БД
+        # возвращалось в пул, а не простаивало занятым.
+        ctx.db.rollback()
         tool_message = {"role": "user", "content": results}
         messages.append(tool_message)
         new_messages.append(tool_message)
