@@ -7,56 +7,78 @@
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
-  <h1>Учебный магазин со Stripe</h1>
+  <div class="layout">
+    <!-- Левая колонка: каталог и заказы -->
+    <main>
+      <h1>Учебный магазин со Stripe</h1>
+      <p id="error" class="error"></p>
 
-  <section class="card">
-    <!-- Вход -->
-    <form id="login-form" class="row">
-      <input id="login-email" type="email" placeholder="Email" required autocomplete="username">
-      <input id="login-password" type="password" placeholder="Пароль" required maxlength="128" autocomplete="current-password">
-      <button>Войти</button>
-      <button type="button" id="show-register" class="link">Регистрация</button>
-    </form>
-    <!-- Регистрация -->
-    <form id="register-form" class="row" hidden>
-      <input id="reg-name" placeholder="Имя" required maxlength="100" autocomplete="name">
-      <input id="reg-email" type="email" placeholder="Email" required autocomplete="username">
-      <input id="reg-password" type="password" placeholder="Пароль (от 10 символов)" required minlength="10" maxlength="128" autocomplete="new-password">
-      <button>Создать аккаунт</button>
-      <button type="button" id="show-login" class="link">Уже есть аккаунт</button>
-    </form>
-    <div id="user-info" class="row" hidden>
-      <span id="user-label"></span>
-      <button id="logout">Выйти</button>
-    </div>
-  </section>
+      <section id="catalog">
+        <h2>Товары</h2>
+        <div id="category-tabs" class="tabs" role="group" aria-label="Категории"></div>
+        <form id="search-form" class="row search-row" role="search">
+          <input id="search" type="search" placeholder="Поиск по товарам" maxlength="100" autocomplete="off" aria-label="Поиск по товарам">
+          <span id="found" class="muted"></span>
+        </form>
+        <div id="products" class="grid"></div>
+        <p id="products-empty" class="muted" hidden>Ничего не найдено. Попробуйте другую категорию или запрос.</p>
+        <nav id="pager" class="pager" aria-label="Страницы каталога" hidden>
+          <button id="prev" type="button">← Назад</button>
+          <span id="page-info"></span>
+          <button id="next" type="button">Вперёд →</button>
+        </nav>
+      </section>
 
-  <p id="error" class="error"></p>
+      <h2>Мои заказы</h2>
+      <section class="card">
+        <table>
+          <thead><tr><th>№</th><th>Товар</th><th>Кол-во</th><th>Сумма</th><th>Статус</th><th></th></tr></thead>
+          <tbody id="orders"></tbody>
+        </table>
+        <p><button id="refresh">Обновить</button></p>
+      </section>
+    </main>
 
-  <h2>Ассистент</h2>
-  <section class="card" id="chat">
-    <p id="chat-login-hint">Войдите в аккаунт, чтобы спросить ассистента о товарах и заказах.</p>
-    <div id="chat-box" hidden>
-      <div id="chat-log" class="chat-log" aria-live="polite"></div>
-      <form id="chat-form" class="row">
-        <input id="chat-input" placeholder="Например: посоветуй кружку до 15 долларов" required maxlength="1000" autocomplete="off">
-        <button id="chat-send">Отправить</button>
-        <button type="button" id="chat-new" class="link">Новый чат</button>
-      </form>
-    </div>
-  </section>
+    <!-- Правая колонка: вход и ассистент. Остаётся на экране при прокрутке каталога -->
+    <aside class="sidebar">
+      <section class="card" id="auth">
+        <!-- Вход -->
+        <form id="login-form" class="stack">
+          <strong>Вход</strong>
+          <input id="login-email" type="email" placeholder="Email" required autocomplete="username">
+          <input id="login-password" type="password" placeholder="Пароль" required maxlength="128" autocomplete="current-password">
+          <button>Войти</button>
+          <button type="button" id="show-register" class="link">Создать аккаунт</button>
+        </form>
+        <!-- Регистрация -->
+        <form id="register-form" class="stack" hidden>
+          <strong>Регистрация</strong>
+          <input id="reg-name" placeholder="Имя" required maxlength="100" autocomplete="name">
+          <input id="reg-email" type="email" placeholder="Email" required autocomplete="username">
+          <input id="reg-password" type="password" placeholder="Пароль (от 10 символов)" required minlength="10" maxlength="128" autocomplete="new-password">
+          <button>Создать аккаунт</button>
+          <button type="button" id="show-login" class="link">Уже есть аккаунт</button>
+        </form>
+        <div id="user-info" class="user-info" hidden>
+          <span id="user-label"></span>
+          <button id="logout">Выйти</button>
+        </div>
+      </section>
 
-  <h2>Товары</h2>
-  <div id="products" class="grid"></div>
-
-  <h2>Мои заказы</h2>
-  <section class="card">
-    <table>
-      <thead><tr><th>№</th><th>Товар</th><th>Кол-во</th><th>Сумма</th><th>Статус</th><th></th></tr></thead>
-      <tbody id="orders"></tbody>
-    </table>
-    <p><button id="refresh">Обновить</button></p>
-  </section>
+      <section class="card" id="chat">
+        <h2>Ассистент</h2>
+        <p id="chat-login-hint" class="muted">Войдите в аккаунт, чтобы спросить ассистента о товарах и заказах.</p>
+        <div id="chat-box" hidden>
+          <div id="chat-log" class="chat-log" aria-live="polite"></div>
+          <form id="chat-form" class="row">
+            <input id="chat-input" placeholder="Например: посоветуй кружку до 15 долларов" required maxlength="1000" autocomplete="off">
+            <button id="chat-send">Отправить</button>
+            <button type="button" id="chat-new" class="link">Новый чат</button>
+          </form>
+        </div>
+      </section>
+    </aside>
+  </div>
 
   <script src="/static/js/common.js"></script>
   <script src="/static/js/app.js"></script>

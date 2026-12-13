@@ -1,7 +1,7 @@
 * { box-sizing: border-box; }
-body { font-family: system-ui, sans-serif; max-width: 860px; margin: 0 auto; padding: 24px; background: #f6f7fb; color: #1d2330; }
+body { font-family: system-ui, sans-serif; max-width: 1280px; margin: 0 auto; padding: 24px; background: #f6f7fb; color: #1d2330; }
 .card { background: #fff; border: 1px solid #e3e6ef; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
 .grid .card { display: flex; flex-direction: column; margin: 0; }
 .grid p { flex: 1; }
 input { padding: 9px 10px; border: 1px solid #cfd4e2; border-radius: 8px; font: inherit; }
@@ -18,7 +18,7 @@ th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eceef5; }
 .error { color: #b00020; }
 [hidden] { display: none !important; }
 button.link { background: none; color: #635bff; padding: 10px 6px; }
-.chat-log { display: flex; flex-direction: column; gap: 8px; max-height: 360px; min-height: 80px; overflow-y: auto; margin-bottom: 12px; }
+.chat-log { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 320px; overflow-y: auto; margin-bottom: 12px; }
 .msg { max-width: 85%; padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; background: #635bff; color: #fff; }
 .msg.bot { align-self: flex-start; background: #eef0f7; }
@@ -26,3 +26,36 @@ button.link { background: none; color: #635bff; padding: 10px 6px; }
 .msg-actions { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
 .msg-actions .rate { background: none; padding: 2px 6px; border: 1px solid #cfd4e2; color: inherit; }
 #chat-form input { flex: 1; min-width: 200px; }
+
+/* --- Раскладка: слева каталог, справа вход и ассистент --- */
+h1 { margin-top: 0; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; align-items: start; }
+.sidebar { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+.sidebar .card { margin: 0; }
+/* Чат занимает всё свободное место колонки по высоте */
+#chat { flex: 1; min-height: 420px; display: flex; flex-direction: column; }
+#chat h2 { margin: 0 0 8px; font-size: 18px; }
+#chat-box { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stack { display: flex; flex-direction: column; gap: 8px; }
+.stack input, .user-info button { width: 100%; }
+.user-info { display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
+.muted { color: #5f6880; font-size: 14px; }
+
+/* --- Каталог: категории, поиск, страницы --- */
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.tab { background: #fff; color: #1d2330; border: 1px solid #cfd4e2; padding: 6px 14px; border-radius: 99px; }
+.tab[aria-pressed="true"] { background: #635bff; border-color: #635bff; color: #fff; }
+.search-row { margin-bottom: 16px; }
+.search-row input { flex: 1; min-width: 180px; max-width: 360px; }
+.tag { align-self: flex-start; font-size: 12px; color: #5f6880; background: #eef0f7; padding: 2px 8px; border-radius: 99px; }
+.grid h3 { margin: 8px 0; font-size: 16px; }
+.pager { display: flex; gap: 16px; align-items: center; justify-content: center; margin: 20px 0 8px; }
+
+@media (max-width: 900px) {
+  body { padding: 12px; }
+  .layout { grid-template-columns: 1fr; }
+  /* На узком экране вход и ассистент идут выше каталога, как «шапка» */
+  .sidebar { order: -1; position: static; max-height: none; overflow: visible; }
+  #chat { min-height: 0; }
+  .chat-log { flex: none; height: 60vh; min-height: 0; }
+}

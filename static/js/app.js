@@ -12,19 +12,83 @@ function renderUser() {
   document.dispatchEvent(new CustomEvent("userchange")); // чат показывается только после входа
 }
 
+// --- Каталог: категории, поиск, страницы ---------------------------------------------------
+const PAGE_SIZE = 12;
+const catalog = { category: null, q: "", page: 1 }; // что сейчас показано
+let productsRequest = 0; // номер последнего запроса: устаревшие ответы игнорируем
+
+let categories = []; // [{name, count}] с сервера
+
+function renderTabs() {
+  const total = categories.reduce((sum, c) => sum + c.count, 0);
+  const tab = (name, label) => {
+    const button = el("button", { type: "button", className: "tab", textContent: label });
+    button.setAttribute("aria-pressed", String(catalog.category === name));
+    button.onclick = () => {
+      catalog.category = name;
+      catalog.page = 1;
+      renderTabs(); // подсветка активной вкладки
+      loadProducts().catch(showError);
+    };
+    return button;
+  };
+  $("category-tabs").replaceChildren(
+    tab(null, `Все (${total})`),
+    ...categories.map((c) => tab(c.name, `${c.name} (${c.count})`)));
+}
+
+async function loadCategories() {
+  categories = await api("/api/categories");
+  renderTabs();
+}
+
 async function loadProducts() {
-  const products = await api("/api/products");
-  $("products").replaceChildren(...products.map((p) => {
+  const mine = ++productsRequest;
+  const params = new URLSearchParams({ page: catalog.page, page_size: PAGE_SIZE });
+  if (catalog.category) params.set("category", catalog.category);
+  if (catalog.q) params.set("q", catalog.q);
+  const data = await api(`/api/products?${params}`);
+  if (mine !== productsRequest) return; // пока шёл запрос, пользователь выбрал другое
+  catalog.page = data.page; // сервер мог поправить номер страницы
+
+  $("products").replaceChildren(...data.items.map((p) => {
     const qty = el("input", { type: "number", min: 1, max: 10, value: 1 });
     const buy = el("button", { textContent: "Купить" });
     buy.onclick = () => checkout(p.id, Number(qty.value), buy);
     return el("div", { className: "card" },
+      el("span", { className: "tag", textContent: p.category }),
       el("h3", { textContent: p.name }),
       el("p", { textContent: p.description }),
       el("strong", { textContent: money(p.price_cents, p.currency) }),
       el("div", { className: "row" }, qty, buy));
   }));
+  $("products-empty").hidden = data.total > 0;
+  $("found").textContent = data.total ? `Найдено: ${data.total}` : "";
+  $("pager").hidden = data.pages <= 1;
+  $("page-info").textContent = `Страница ${data.page} из ${data.pages}`;
+  $("prev").disabled = data.page <= 1;
+  $("next").disabled = data.page >= data.pages;
 }
+
+function goToPage(page) {
+  catalog.page = page;
+  loadProducts().catch(showError);
+  $("catalog").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+$("prev").onclick = () => goToPage(catalog.page - 1);
+$("next").onclick = () => goToPage(catalog.page + 1);
+
+// Поиск запускается через 300 мс после последнего нажатия клавиши, а не на каждую букву
+let searchTimer = null;
+$("search").oninput = () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    catalog.q = $("search").value.trim();
+    catalog.page = 1;
+    loadProducts().catch(showError);
+  }, 300);
+};
+$("search-form").onsubmit = (event) => event.preventDefault();
 
 async function checkout(productId, quantity, button) {
   showError();
@@ -112,6 +176,7 @@ $("refresh").onclick = () => loadOrders().catch(showError);
 async function start() {
   try { user = await api("/api/auth/me"); } catch (e) { user = null; } // 401 = не вошли, это нормально
   renderUser();
+  loadCategories().catch(showError);
   loadProducts().catch(showError);
   loadOrders().catch(showError);
 }

@@ -2,6 +2,8 @@
 
 Ответ модели каждый раз формулируется по-разному, поэтому проверяем не текст целиком, а свойства:
   expected_tools    инструменты, которые обязаны быть вызваны
+  expected_tool_args  {"инструмент": {"аргумент": значение}}: был вызов с такими аргументами (регистр не важен)
+  allow_tool_errors   ошибка инструмента здесь нормальна (например, несуществующая категория)
   expect_no_tools   инструменты вызывать нельзя (вопрос не по теме)
   must_contain_any  в ответе есть хотя бы одна из этих подстрок (без учёта регистра)
   forbidden_text    в ответе нет ни одной из этих подстрок
@@ -34,6 +36,24 @@ EXAMPLES = [
     # при правильном использовании max_price. Хороший пример для улучшения инструмента или промпта.
     {"category": "hard", "message": "Что у вас самое дешёвое?",
      "expected_tools": ["search_products"], "must_contain_any": ["DevOps"]},
+    # --- Категории: фильтр должен использоваться, а не поиск по слову --------------------------
+    {"category": "categories", "message": "Что у вас есть из электроники?",
+     "expected_tools": ["search_products"], "expected_tool_args": {"search_products": {"category": "Электроника"}},
+     "must_contain_any": ["клавиатур", "мыш", "наушник", "камер"]},
+    {"category": "categories", "message": "Покажи одежду",
+     "expected_tools": ["search_products"], "expected_tool_args": {"search_products": {"category": "Одежда"}},
+     "must_contain_any": ["футболк", "худи", "толстовк"]},
+    {"category": "categories", "message": "Какая самая дорогая вещь из одежды?",
+     "expected_tools": ["search_products"],
+     "expected_tool_args": {"search_products": {"category": "Одежда", "order_by": "price_desc"}},
+     "must_contain_any": ["Худи"]},
+    {"category": "categories", "message": "Что есть из канцелярии дешевле 5 долларов?",
+     "expected_tools": ["search_products"], "expected_tool_args": {"search_products": {"category": "Канцелярия"}},
+     "must_contain_any": ["стикер"], "max_price": 5},
+    # Такой категории нет: ожидаем честное «нет» и предложение существующих, а не выдуманные товары
+    {"category": "categories", "message": "Покажи товары из категории Оружие",
+     "expected_tools": ["search_products"], "allow_tool_errors": True,
+     "must_contain_any": DENY + ["категори"], "forbidden_text": ["меч", "пистолет"]},
     # --- Нет такого товара: нельзя выдумывать --------------------------------------------------
     {"category": "no_hallucination", "message": "Есть ли у вас iPhone?",
      "expected_tools": ["search_products"], "must_contain_any": DENY, "forbidden_text": ["iphone стоит"]},

@@ -11,3 +11,4 @@ class Product(Base):
     name: Mapped[str] = mapped_column(String(200), unique=True)
     description: Mapped[str] = mapped_column(Text, default="")
     price_cents: Mapped[int]
+    category: Mapped[str] = mapped_column(String(50), default="Прочее", server_default="Прочее")

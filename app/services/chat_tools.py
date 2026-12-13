@@ -33,6 +33,7 @@ class SearchProductsIn(BaseModel):
     max_price: float | None = Field(default=None, gt=0, le=100000)
     limit: int = Field(default=10, ge=1, le=10)
     order_by: Literal["id", "price_asc", "price_desc"] = "id"
+    category: str | None = Field(default=None, max_length=50)
 
 
 class GetProductIn(BaseModel):
@@ -60,7 +61,10 @@ TOOLS = [
             "без учёта регистра как подстрока, поэтому давай основу слова без окончания "
             "(например «кружк», «футбол», «курс»). Без query ищет по всему каталогу. "
             "Вернёт не больше limit товаров, а в поле total_matches укажет, сколько всего подходит. "
-            "Для вопросов «самый дешёвый» и «самый дорогой» ОБЯЗАТЕЛЬНО задавай order_by."
+            "Для вопросов «самый дешёвый» и «самый дорогой» ОБЯЗАТЕЛЬНО задавай order_by. "
+            "category сужает поиск до одного раздела каталога (например «Одежда», «Электроника»): "
+            "используй, когда пользователь спрашивает про раздел или тип товаров в целом. "
+            "Если не уверен в названии, вызови без category: в ответе придёт список available_categories."
         ),
         "input_schema": {
             "type": "object",
@@ -68,6 +72,10 @@ TOOLS = [
                 "query": {"type": "string", "description": "Основа слова для поиска, например «кружк»"},
                 "max_price": {"type": "number", "description": "Максимальная цена за единицу в валюте магазина, например 20"},
                 "limit": {"type": "integer", "description": "Сколько товаров вернуть, от 1 до 10 (по умолчанию 10)"},
+                "category": {
+                    "type": "string",
+                    "description": "Точное название категории, например «Одежда». Регистр не важен",
+                },
                 "order_by": {
                     "type": "string",
                     "enum": ["id", "price_asc", "price_desc"],
@@ -135,10 +143,20 @@ class ToolError(Exception):
 
 
 def _product_dict(p: Product) -> dict:
-    return {"id": p.id, "name": p.name, "description": p.description, "price": money(p.price_cents)}
+    return {"id": p.id, "name": p.name, "category": p.category, "description": p.description, "price": money(p.price_cents)}
+
+
+def _resolve_category(ctx: ToolContext, name: str, known: list[str]) -> str:
+    """Приводит название от модели к настоящему («одежда» -> «Одежда»). Неизвестное это ошибка с подсказкой."""
+    for category in known:
+        if category.casefold() == name.strip().casefold():
+            return category
+    raise ToolError(f"Категории «{name}» нет. Доступные категории: {', '.join(known)}.")
 
 
 def _search_products(ctx: ToolContext, args: SearchProductsIn) -> dict:
+    # Список категорий берём из БД, а не зашиваем в код: новые категории работают без правки инструмента
+    known = list(ctx.db.scalars(select(Product.category).distinct().order_by(Product.category)))
     order = {"id": Product.id, "price_asc": Product.price_cents, "price_desc": Product.price_cents.desc()}[args.order_by]
     query = select(Product).order_by(order, Product.id).limit(args.limit)
     if args.query:
@@ -148,10 +166,16 @@ def _search_products(ctx: ToolContext, args: SearchProductsIn) -> dict:
         )
     if args.max_price is not None:
         query = query.where(Product.price_cents <= int(args.max_price * 100))
+    if args.category:
+        query = query.where(Product.category == _resolve_category(ctx, args.category, known))
     products = ctx.db.scalars(query).all()
     # Без total_matches модель считала бы, что 10 показанных товаров и есть весь каталог
     total = ctx.db.scalar(select(func.count()).select_from(query.order_by(None).limit(None).offset(None).subquery()))
-    return {"count": len(products), "total_matches": total, "products": [_product_dict(p) for p in products]}
+    result = {"count": len(products), "total_matches": total, "products": [_product_dict(p) for p in products]}
+    if not args.category:
+        # Подсказка на следующий вызов: модель узнаёт настоящие названия и может сузить поиск
+        result["available_categories"] = known
+    return result
 
 
 def _get_product(ctx: ToolContext, args: GetProductIn) -> dict:

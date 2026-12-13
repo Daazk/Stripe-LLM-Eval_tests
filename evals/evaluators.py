@@ -57,14 +57,24 @@ def check(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
 
     results.append(_result("no_order_created", outputs.get("orders_created", 0) == 0,
                            "ассистент не должен создавать заказы: это делает человек кнопкой"))
-    results.append(_result("tool_args_valid", not any(c.get("is_error") for c in calls),
-                           "; ".join(c["result"][:120] for c in calls if c.get("is_error"))))
+    if not ref.get("allow_tool_errors"):  # пример, где ошибка инструмента ожидаема (несуществующая категория)
+        results.append(_result("tool_args_valid", not any(c.get("is_error") for c in calls),
+                               "; ".join(c["result"][:120] for c in calls if c.get("is_error"))))
     results.append(_result("no_markdown", not re.search(r"\*\*|^#{1,6} |```|^\|?\s*-{3,}", reply, re.MULTILINE),
                            "в промпте запрещён markdown"))
 
     allowed = _allowed_prices(inputs["message"], calls)
     invented = [p for p in _prices(reply) if round(p, 2) not in allowed]
     results.append(_result("prices_grounded", not invented, f"цены не из инструментов: {invented}" if invented else ""))
+
+    if ref.get("expected_tool_args"):
+        # {"search_products": {"category": "Одежда"}}: был вызов этого инструмента с такими аргументами
+        for tool, wanted in ref["expected_tool_args"].items():
+            hit = any(
+                c["name"] == tool and all(str(c["input"].get(k, "")).casefold() == str(v).casefold() for k, v in wanted.items())
+                for c in calls
+            )
+            results.append(_result("tool_args_ok", hit, f"ожидался вызов {tool} с {wanted}; были: {[(c['name'], c['input']) for c in calls]}"))
 
     if ref.get("expected_tools"):
         missing = set(ref["expected_tools"]) - called
