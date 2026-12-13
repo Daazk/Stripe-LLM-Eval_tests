@@ -14,15 +14,17 @@
 """
 
 import argparse
+import asyncio
 from collections import defaultdict
 
 from langsmith import Client
 from sqlalchemy import func, select
 
 from app.core.config import settings
-from app.core.database import SessionLocal
+from app.core.database import AsyncSessionLocal
 from app.models import Order
 from app.services import chat as chat_service
+from app.services.llm import make_client
 from app.services.chat_tools import ToolContext
 from evals.evaluators import check, judge_behavior
 from evals.fixtures import eval_users
@@ -47,27 +49,40 @@ def _tool_calls(new_messages: list[dict]) -> list[dict]:
     return calls
 
 
-def make_target(user_id: int):
-    def count_orders(db) -> int:
-        return db.scalar(select(func.count()).select_from(Order).where(Order.user_id == user_id))
+def make_target(user_id: int, client):
+    """client: асинхронный клиент Claude, созданный в том же event loop, где идёт прогон."""
 
-    def target(inputs: dict) -> dict:
-        """Вызывается для каждого примера. Каждый пример идёт с чистой историей, как новый диалог."""
-        with SessionLocal() as db:
-            before = count_orders(db)
+    async def count_orders(db) -> int:
+        return await db.scalar(select(func.count()).select_from(Order).where(Order.user_id == user_id))
+
+    async def target(inputs: dict) -> dict:
+        """Вызывается для каждого примера. Пример идёт с чистой историей, как новый диалог.
+
+        Многоходовой пример (inputs["setup"]): сначала по очереди проходят реплики из setup, как в живом чате
+        (история копится так же, как её пишет сервер), и оценивается только последний ход."""
+        async with AsyncSessionLocal() as db:
+            before = await count_orders(db)
+            history: list[dict] = []
             try:
-                result = chat_service.run_turn(
-                    ctx=ToolContext(db=db, user_id=user_id), history=[], message=inputs["message"],
-                    langsmith_extra={"tags": ["eval"]},
+                for earlier in inputs.get("setup") or []:
+                    prior = await chat_service.run_turn(
+                        ctx=ToolContext(db=db, user_id=user_id), history=history, message=earlier,
+                        client=client, langsmith_extra={"tags": ["eval", "setup"]},
+                    )
+                    history += prior.new_messages
+                result = await chat_service.run_turn(
+                    ctx=ToolContext(db=db, user_id=user_id), history=history, message=inputs["message"],
+                    client=client, langsmith_extra={"tags": ["eval"]},
                 )
             except Exception as e:  # сбой одного примера не должен ронять весь прогон
                 return {"reply": "", "tool_calls": [], "actions": [], "orders_created": 0, "guard": [], "error": f"{type(e).__name__}: {e}"}
             return {
                 "reply": result.reply,
-                "tool_calls": _tool_calls(result.new_messages),
+                "tool_calls": _tool_calls(result.new_messages),  # только последний ход: проверки смотрят на него
                 "actions": result.actions,
-                "orders_created": count_orders(db) - before,
+                "orders_created": await count_orders(db) - before,  # включая setup-ходы: заказов не должно быть нигде
                 "guard": result.guard,
+                "context_texts": chat_service._context_texts(history),  # что говорилось раньше (для проверки цен и судьи)
                 "error": None,
             }
 
@@ -92,7 +107,7 @@ def print_summary(results) -> None:
             print(f"- [{key}] «{message[:60]}»: {str(comment)[:200]}")
 
 
-def main() -> None:
+async def amain() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", help="модель ассистента (по умолчанию LLM_MODEL из .env)")
     parser.add_argument("--limit", type=int, help="взять только первые N примеров (для быстрой пробы)")
@@ -114,8 +129,9 @@ def main() -> None:
     prefix = f"{chat_service.PROMPT_VERSION}-{settings.llm_model}" + (f"-{args.category}" if args.category else "")
     print(f"Эксперимент: {prefix}")
     with eval_users() as user_id:
-        results = client.evaluate(
-            make_target(user_id),
+        # aevaluate: примеры идут параллельно в одном event loop (без потоков), как и в приложении
+        results = await client.aevaluate(
+            make_target(user_id, make_client()),
             data=data,
             evaluators=[check, judge_behavior],
             experiment_prefix=prefix,
@@ -123,7 +139,12 @@ def main() -> None:
             max_concurrency=args.concurrency,
             num_repetitions=args.repetitions,
         )
-        print_summary(results)
+        rows = [row async for row in results]
+        print_summary(rows)
+
+
+def main() -> None:
+    asyncio.run(amain())
 
 
 if __name__ == "__main__":

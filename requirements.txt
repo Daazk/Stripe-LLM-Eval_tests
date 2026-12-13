@@ -13,3 +13,5 @@ anthropic==2.20.0
 langsmith==0.16.12
 # Миграции БД (вместо ручного применения db/schema.sql)
 alembic==1.20.1
+# Нужен асинхронному SQLAlchemy (create_async_engine)
+greenlet==3.5.6

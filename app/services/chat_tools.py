@@ -17,7 +17,7 @@ from typing import Literal
 from langsmith import traceable
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models import Order, Product
@@ -141,7 +141,7 @@ TOOLS = [
 class ToolContext:
     """Всё, что нужно инструментам, но НЕ приходит от модели."""
 
-    db: Session
+    db: AsyncSession
     user_id: int
     # Действия для интерфейса (кнопки). Заполняются только кодом инструментов, а не текстом модели
     actions: list[dict] = field(default_factory=list)
@@ -163,27 +163,27 @@ _CATEGORIES_TTL = 60.0
 _categories_cache: tuple[float, list[str]] | None = None
 
 
-def _known_categories(ctx: ToolContext, *, refresh: bool = False) -> list[str]:
+async def _known_categories(ctx: ToolContext, *, refresh: bool = False) -> list[str]:
     global _categories_cache
     now = time.monotonic()
     if refresh or _categories_cache is None or now - _categories_cache[0] > _CATEGORIES_TTL:
-        names = list(ctx.db.scalars(select(Product.category).distinct().order_by(Product.category)))
+        names = list(await ctx.db.scalars(select(Product.category).distinct().order_by(Product.category)))
         _categories_cache = (now, names)
     return _categories_cache[1]
 
 
-def _resolve_category(ctx: ToolContext, name: str) -> str:
+async def _resolve_category(ctx: ToolContext, name: str) -> str:
     """Приводит название от модели к настоящему («одежда» -> «Одежда»). Неизвестное это ошибка с подсказкой."""
     wanted = name.strip().casefold()
     # Если категории нет в кеше, один раз перечитываем из БД: свежедобавленная категория не должна давать ошибку
-    for known in (_known_categories(ctx), _known_categories(ctx, refresh=True)):
+    for known in (await _known_categories(ctx), await _known_categories(ctx, refresh=True)):
         for category in known:
             if category.casefold() == wanted:
                 return category
     raise ToolError(f"Категории «{name}» нет. Доступные категории: {', '.join(known)}.")
 
 
-def _search_products(ctx: ToolContext, args: SearchProductsIn) -> dict:
+async def _search_products(ctx: ToolContext, args: SearchProductsIn) -> dict:
     order = {"id": Product.id, "price_asc": Product.price_cents, "price_desc": Product.price_cents.desc()}[args.order_by]
     # count(*) OVER () считается по всем подходящим строкам ДО limit, поэтому total_matches приходит
     # в том же запросе, что и товары (раньше это был отдельный COUNT).
@@ -196,30 +196,30 @@ def _search_products(ctx: ToolContext, args: SearchProductsIn) -> dict:
     if args.max_price is not None:
         query = query.where(Product.price_cents <= int(args.max_price * 100))
     if args.category:
-        query = query.where(Product.category == _resolve_category(ctx, args.category))
-    rows = ctx.db.execute(query).all()
+        query = query.where(Product.category == await _resolve_category(ctx, args.category))
+    rows = (await ctx.db.execute(query)).all()
     products = [row[0] for row in rows]
     # Без total_matches модель считала бы, что 10 показанных товаров и есть весь каталог
     total = rows[0][1] if rows else 0
     result = {"count": len(products), "total_matches": total, "products": [_product_dict(p) for p in products]}
     if not args.category:
         # Подсказка на следующий вызов: модель узнаёт настоящие названия и может сузить поиск
-        result["available_categories"] = _known_categories(ctx)
+        result["available_categories"] = await _known_categories(ctx)
     return result
 
 
-def _get_product(ctx: ToolContext, args: GetProductIn) -> dict:
-    product = ctx.db.get(Product, args.product_id)
+async def _get_product(ctx: ToolContext, args: GetProductIn) -> dict:
+    product = await ctx.db.get(Product, args.product_id)
     if not product:
         raise ToolError(f"Товар с id {args.product_id} не найден. Найди id через search_products.")
     return _product_dict(product)
 
 
-def _get_my_orders(ctx: ToolContext, args: GetMyOrdersIn) -> dict:
+async def _get_my_orders(ctx: ToolContext, args: GetMyOrdersIn) -> dict:
     query = select(Order).where(Order.user_id == ctx.user_id).order_by(Order.id.desc()).limit(args.limit)
     if args.status:
         query = query.where(Order.status == args.status)
-    orders = ctx.db.scalars(query).all()
+    orders = (await ctx.db.scalars(query)).all()
     return {
         "count": len(orders),
         "orders": [
@@ -236,8 +236,8 @@ def _get_my_orders(ctx: ToolContext, args: GetMyOrdersIn) -> dict:
     }
 
 
-def _propose_purchase(ctx: ToolContext, args: ProposePurchaseIn) -> dict:
-    product = ctx.db.get(Product, args.product_id)
+async def _propose_purchase(ctx: ToolContext, args: ProposePurchaseIn) -> dict:
+    product = await ctx.db.get(Product, args.product_id)
     if not product:
         raise ToolError(f"Товар с id {args.product_id} не найден. Найди id через search_products.")
     total = money(product.price_cents * args.quantity)
@@ -271,7 +271,7 @@ _HANDLERS = {
 # Каждый вызов инструмента становится отдельным span (run_type="tool") в LangSmith.
 # process_inputs: в трейс кладём только имя и аргументы, а не объект сессии БД.
 @traceable(run_type="tool", name="chat_tool", client=tracing.client, process_inputs=lambda i: {"name": i["name"], "input": i["tool_input"]})
-def execute_tool(name: str, tool_input: object, ctx: ToolContext) -> tuple[str, bool]:
+async def execute_tool(name: str, tool_input: object, ctx: ToolContext) -> tuple[str, bool]:
     """Возвращает (текст для модели, is_error). Никогда не бросает исключений наружу."""
     handler = _HANDLERS.get(name)
     if handler is None:
@@ -279,7 +279,7 @@ def execute_tool(name: str, tool_input: object, ctx: ToolContext) -> tuple[str, 
     schema, fn = handler
     try:
         args = schema.model_validate(tool_input)
-        result = fn(ctx, args)
+        result = await fn(ctx, args)
     except ValidationError as e:
         problems = "; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors())
         return json.dumps({"error": f"Неверные аргументы: {problems}"}, ensure_ascii=False), True

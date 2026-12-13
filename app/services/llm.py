@@ -56,22 +56,44 @@ class LLMBadOutput(RuntimeError):
     """Ответ обрезан или не прошёл проверку схемы."""
 
 
-_client: anthropic.Anthropic | None = None
-
-
-def get_client() -> anthropic.Anthropic:
-    global _client
+def _api_key() -> str:
     key = settings.anthropic_api_key
     if not key or key.endswith("replace_me"):
         raise LLMNotConfigured("Впишите ANTHROPIC_API_KEY в .env")
-    if _client is None:
+    return key
+
+
+_client: anthropic.AsyncAnthropic | None = None
+_sync_client: anthropic.Anthropic | None = None
+
+
+def make_client() -> anthropic.AsyncAnthropic:
+    """Новый асинхронный клиент с трассировкой. Клиент привязан к event loop, в котором работает:
+    приложению хватает одного (get_client), а скриптам со своим loop (evals) нужен свой."""
+    return wrap_anthropic(
         # timeout и max_retries: запрос не повиснет надолго, а при сбое сети или 429/5xx
         # SDK сам повторит его с паузой (писать свой цикл повторов не нужно).
-        _client = wrap_anthropic(
-            anthropic.Anthropic(api_key=key, timeout=60.0, max_retries=2),
+        anthropic.AsyncAnthropic(api_key=_api_key(), timeout=60.0, max_retries=2),
+        tracing_extra={"client": tracing.client} if tracing.client else None,
+    )
+
+
+def get_client() -> anthropic.AsyncAnthropic:
+    global _client
+    if _client is None:
+        _client = make_client()
+    return _client
+
+
+def get_sync_client() -> anthropic.Anthropic:
+    """Синхронный клиент для обычных (не async) мест: LLM-судья в evals."""
+    global _sync_client
+    if _sync_client is None:
+        _sync_client = wrap_anthropic(
+            anthropic.Anthropic(api_key=_api_key(), timeout=60.0, max_retries=2),
             tracing_extra={"client": tracing.client} if tracing.client else None,
         )
-    return _client
+    return _sync_client
 
 
 def _user_message(name: str, current: str, hints: str) -> str:
@@ -86,13 +108,13 @@ def _user_message(name: str, current: str, hints: str) -> str:
 
 
 @traceable(name="generate_product_description", run_type="chain", tags=["product-description"], client=tracing.client)
-def generate_description(name: str, current: str, hints: str) -> DescriptionDraft:
+async def generate_description(name: str, current: str, hints: str) -> DescriptionDraft:
     """Один вызов модели со структурированным ответом.
 
     Метаданные (user_id, product_id) передаёт вызывающий код через langsmith_extra, см. routers/admin.py.
     """
     client = get_client()
-    response = client.messages.create(
+    response = await client.messages.create(
         model=settings.llm_model,
         # В max_tokens входят и токены размышлений модели, поэтому запас с избытком
         max_tokens=settings.llm_max_tokens,

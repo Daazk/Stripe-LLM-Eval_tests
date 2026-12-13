@@ -146,7 +146,9 @@ def _context_texts(history: list[dict]) -> list[str]:
     process_inputs=lambda i: {"message": i["message"], "history_messages": len(i["history"])},
     process_outputs=lambda o: {"reply": o.reply, "actions": o.actions, "guard": o.guard} if o else {},
 )
-def run_turn(*, ctx: ToolContext, history: list[dict], message: str, on_event: EventCallback | None = None) -> TurnResult:
+async def run_turn(
+    *, ctx: ToolContext, history: list[dict], message: str, on_event: EventCallback | None = None, client=None
+) -> TurnResult:
     """Один ход диалога: вопрос пользователя -> (инструменты) -> ответ.
 
     on_event получает события для стриминга в интерфейс (None = не нужно, как в evals):
@@ -155,7 +157,7 @@ def run_turn(*, ctx: ToolContext, history: list[dict], message: str, on_event: E
       {"type": "status", "tool": "..."} запускается инструмент.
     """
     emit = on_event or (lambda event: None)
-    client = get_client()
+    client = client or get_client()  # client передают скрипты со своим event loop (evals)
     user_message = {"role": "user", "content": message}
     messages = [*compact_history(history), user_message]
     new_messages = [user_message]
@@ -172,7 +174,7 @@ def run_turn(*, ctx: ToolContext, history: list[dict], message: str, on_event: E
             raise LLMTimeout("Ход не уложился в отведённое время")
         # stream(): текст приходит кусками по мере генерации, а get_final_message() собирает такой же
         # объект ответа, как у create(), поэтому остальной код не меняется.
-        with client.messages.stream(
+        async with client.messages.stream(
             model=settings.llm_model,
             max_tokens=settings.llm_max_tokens,
             system=SYSTEM_BLOCKS,
@@ -181,9 +183,9 @@ def run_turn(*, ctx: ToolContext, history: list[dict], message: str, on_event: E
             output_config={"effort": settings.llm_effort},
             timeout=remaining,
         ) as stream:
-            for chunk in stream.text_stream:
+            async for chunk in stream.text_stream:
                 emit({"type": "text", "text": chunk})
-            response = stream.get_final_message()
+            response = await stream.get_final_message()
 
         usage = response.usage
         ctx.units += units(usage)
@@ -248,7 +250,7 @@ def run_turn(*, ctx: ToolContext, history: list[dict], message: str, on_event: E
             if block.type == "tool_use":
                 emit({"type": "status", "tool": block.name})
                 # Имя span в LangSmith = имя инструмента (get_my_orders и т.д.), а не общее для всех
-                content, is_error = execute_tool(block.name, block.input, ctx, langsmith_extra={"name": block.name})
+                content, is_error = await execute_tool(block.name, block.input, ctx, langsmith_extra={"name": block.name})
                 tool_texts.append(content)
                 result = {"type": "tool_result", "tool_use_id": block.id, "content": content}
                 if is_error:
@@ -256,7 +258,7 @@ def run_turn(*, ctx: ToolContext, history: list[dict], message: str, on_event: E
                 results.append(result)
         # Инструменты только читают. Завершаем транзакцию, чтобы пока модель думает, соединение с БД
         # возвращалось в пул, а не простаивало занятым.
-        ctx.db.rollback()
+        await ctx.db.rollback()
         tool_message = {"role": "user", "content": results}
         messages.append(tool_message)
         new_messages.append(tool_message)

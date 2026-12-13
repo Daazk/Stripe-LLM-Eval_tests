@@ -17,8 +17,12 @@ DATASET_NAME = "shop-chat-qa"
 
 
 def to_example(item: dict) -> dict:
-    reference = {k: v for k, v in item.items() if k not in ("message", "category")}
-    return {"inputs": {"message": item["message"]}, "outputs": reference, "metadata": {"category": item["category"]}}
+    reference = {k: v for k, v in item.items() if k not in ("message", "setup", "category")}
+    inputs = {"message": item["message"]}
+    if item.get("setup"):
+        # Предыдущие реплики пользователя: раннер прогоняет их по очереди, и только потом задаёт message
+        inputs["setup"] = item["setup"]
+    return {"inputs": inputs, "outputs": reference, "metadata": {"category": item["category"]}}
 
 
 def main() -> None:

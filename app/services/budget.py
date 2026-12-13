@@ -17,10 +17,10 @@ from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.database import SessionLocal
+from app.core.database import AsyncSessionLocal
 from app.models import LlmUsage
 
 log = logging.getLogger("uvicorn.error")
@@ -45,30 +45,30 @@ def units(usage) -> float:
     )
 
 
-def check_budget(db: Session, user_id: int) -> None:
+async def check_budget(db: AsyncSession, user_id: int) -> None:
     """Бросает BudgetExceeded, если дневной бюджет (пользователя или магазина) исчерпан."""
     today = func.current_date()
-    total = db.scalar(select(func.coalesce(func.sum(LlmUsage.units), 0)).where(LlmUsage.day == today))
+    total = await db.scalar(select(func.coalesce(func.sum(LlmUsage.units), 0)).where(LlmUsage.day == today))
     if total >= settings.chat_global_daily_units:
         log.error("Дневной бюджет магазина исчерпан: %s из %s", total, settings.chat_global_daily_units)
         raise BudgetExceeded("global")
-    mine = db.scalar(select(func.coalesce(func.sum(LlmUsage.units), 0)).where(LlmUsage.day == today, LlmUsage.user_id == user_id))
+    mine = await db.scalar(select(func.coalesce(func.sum(LlmUsage.units), 0)).where(LlmUsage.day == today, LlmUsage.user_id == user_id))
     if mine >= settings.chat_user_daily_units:
         raise BudgetExceeded("user")
 
 
-def record_usage(user_id: int, spent: float) -> None:
+async def record_usage(user_id: int, spent: float) -> None:
     """Прибавляет расход хода к сегодняшней строке пользователя. Вызывается и после неудачных ходов:
     деньги за вызовы модели потрачены, даже если ответ не получился. Сбой учёта не должен ломать чат."""
     if spent <= 0:
         return
     try:
-        with SessionLocal() as db:
+        async with AsyncSessionLocal() as db:
             stmt = insert(LlmUsage).values(user_id=user_id, day=func.current_date(), units=round(spent), turns=1)
-            db.execute(stmt.on_conflict_do_update(
+            await db.execute(stmt.on_conflict_do_update(
                 index_elements=[LlmUsage.day, LlmUsage.user_id],
                 set_={"units": LlmUsage.units + stmt.excluded.units, "turns": LlmUsage.turns + 1},
             ))
-            db.commit()
+            await db.commit()
     except Exception:
         log.exception("Не удалось записать расход LLM (user_id=%s, units=%s)", user_id, spent)
