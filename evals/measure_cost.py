@@ -2,7 +2,7 @@
 
     docker compose run --rm --no-deps -e PYTHONPATH=/srv api python -m evals.measure_cost
 
-Делает ~30 реальных вызовов модели (несколько центов). Результаты и выводы: docs/chat-cost.md.
+Делает ~30 реальных вызовов модели (несколько центов). Результаты и выводы: docs/llm.md.
 """
 import asyncio, logging, re, time
 from sqlalchemy import select

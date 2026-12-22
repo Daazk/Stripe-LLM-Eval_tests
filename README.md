@@ -1,415 +1,78 @@
-# Учебный магазин: FastAPI + Postgres + Stripe
+# Учебный магазин: FastAPI + Postgres + Stripe + Odoo + Claude
 
-## Структура проекта
+Интернет-магазин: каталог, корзина, оплата картой (Stripe, тестовый режим), оптовые заявки в CRM Odoo, чат-ассистент на Claude.
+
+## Из чего состоит система
+
+| Компонент | Что делает | Подробно |
+|---|---|---|
+| **api** (FastAPI) | Сайт, HTTP API, авторизация, корзина, заказы | `app/` |
+| **Postgres** (`db`) | Главное хранилище: пользователи, товары, заказы, чат, заявки | [docs/postgres.md](docs/postgres.md) |
+| **Redis** (`redis`) | Лимиты запросов и состояние чата, общее для всех копий api | [docs/redis.md](docs/redis.md) |
+| **Stripe** (+ контейнер `stripe`) | Оплата картой, вебхуки о статусе платежа | [docs/stripe.md](docs/stripe.md) |
+| **Celery** (`worker`, `beat`, `redis-broker`) | Фоновая отправка оптовых заявок в Odoo с повторами | [docs/wholesale.md](docs/wholesale.md) |
+| **Odoo** (`odoo`, `odoo-db`, `odoo-init`) | CRM: контакты, сделки, предложения | [docs/odoo.md](docs/odoo.md) |
+| **LLM** (Claude + LangSmith) | Чат-ассистент и черновики описаний товаров | [docs/llm.md](docs/llm.md) |
+| **Evals** | Оценка качества ассистента по набору вопросов | [docs/evals.md](docs/evals.md) |
+
+## Структура
 
 ```
-test/
-├── app/                      Бэкенд (FastAPI)
-│   ├── main.py               Создание приложения, middleware безопасности, страницы
-│   ├── core/                 Только инфраструктура и подключения
-│   │   ├── config.py         Настройки из .env
-│   │   ├── database.py       Подключение к Postgres, сессия SQLAlchemy
-│   │   ├── security.py       Хэширование паролей (argon2), токены сессий
-│   │   └── redis_state.py    Подключение к Redis и защита от его сбоев
-│   ├── models/               Таблицы БД (user, product, order, chat, wholesale)
-│   ├── schemas/              Формы запросов и ответов API
-│   ├── api/                  HTTP-эндпоинты, тонкий слой: auth, products, orders, checkout,
-│   │                         cart, webhooks, chat, admin, wholesale; deps.py (текущий
-│   │                         пользователь, проверка админа); llm_errors.py (ошибки LLM -> HTTP)
-│   ├── services/             Бизнес-логика без привязки к HTTP-слою и конкретной интеграции
-│   │   ├── checkout.py       Создание оплаты: один товар, корзина, повторная оплата
-│   │   ├── wholesale.py      Приём и обработка оптовых заявок (захват, шаги, повторы)
-│   │   ├── ratelimit.py      Лимитер запросов (счётчики в Redis, запасной вариант: память)
-│   │   └── retention.py      Очистка старых диалогов и просроченных сессий
-│   ├── integrations/         Внешние системы
-│   │   ├── odoo/             client.py (XML-RPC клиент, ошибки), crm.py (контакты при
-│   │   │                     регистрации и оплате), wholesale.py (шаги оптовой заявки),
-│   │   │                     setup.py (первичная настройка Odoo)
-│   │   └── stripe/           client.py (запросы к Stripe API), events.py (статус заказа
-│   │                         по событиям Stripe)
-│   ├── tasks/                Celery: celery_app.py (приложение, расписание beat),
-│   │                         wholesale.py (задачи wholesale.send_to_odoo, wholesale.requeue_stuck)
-│   ├── llm/                  client.py (клиент Anthropic, описания товаров), tools.py
-│   │                         (инструменты ассистента), tracing.py (LangSmith)
-│   └── chat/                 service.py (цикл ассистента), state.py (состояние в Redis),
-│                             guard.py (проверка вывода), budget.py (бюджет хода)
-├── alembic/                  Миграции БД (versions/0001 базовая схема, 0002 индексы поиска)
-├── docs/                     redis.md (Redis простыми словами), chat-cost.md (стоимость хода), evals.md, agent-integration.md, stripe_report.md
-├── db/                       schema.sql (базовая схема 0001), init/ (роль рантайма), create_db.sql
-├── static/                   Фронтенд
-│   ├── pages/                index.html (витрина), success.html, cancel.html, admin.html
-│   ├── css/, fonts/          style.css, локальные шрифты
-│   └── js/                   common.js, art.js (иллюстрации товаров), app.js, chat.js, success.js, admin.js
-├── tests/                    Тесты по папкам, зеркалят app/: api, core, services, integrations/{odoo,stripe},
-│                             tasks, llm, chat; characterization/ (контракт: OpenAPI, задачи Celery, env, таблицы), fakes/
-├── evals/                    Датасет и оценка качества ассистента (examples, evaluators, run)
-├── docs/                     stripe_report.md, evals.md (оценка качества ассистента), agent-integration.md (как встроить LLM-агента)
-├── Dockerfile, docker-compose.yml, requirements.txt
-└── .env, .env.example        Настройки и секреты (.env не коммитить)
+app/
+├── main.py            приложение, middleware безопасности
+├── core/              только подключения и настройки: config, database, security, redis_state
+├── models/, schemas/  таблицы БД и формы запросов/ответов
+├── api/               HTTP-эндпоинты (тонкий слой) + deps.py (текущий пользователь, админ)
+├── services/          бизнес-логика: checkout, wholesale, ratelimit, retention
+├── integrations/
+│   ├── odoo/          client.py (XML-RPC), crm.py (регистрация, оплата), wholesale.py, setup.py
+│   └── stripe/        client.py (запросы к Stripe), events.py (статус заказа по событию)
+├── tasks/             Celery: celery_app.py, wholesale.py (тонкие задачи, вызывают сервисы)
+├── llm/               client.py (Anthropic), tools.py (инструменты ассистента), tracing.py
+└── chat/              service.py (цикл ассистента), state.py (Redis), guard.py, budget.py
+alembic/               миграции БД
+db/                    schema.sql (база 0001), init/ (роль рантайма)
+static/                фронтенд (pages, css, js)
+evals/                 проверка качества ассистента
+tests/                 тесты по папкам, зеркалят app/ (+ characterization/ — контрактный тест)
+docs/                  отчёты по компонентам
+docker-compose.yml, Dockerfile, requirements*.txt, .env.example
 ```
+Зависимости идут сверху вниз: `api` → `services`/`chat`/`llm` → `integrations` → `models`; `tasks` вызывают сервисы; `core` от остальных не зависит.
 
-Правило зависимостей: `api` → `services` / `chat` / `llm` → `integrations` → `models`; `tasks` вызывают сервисы; `core` используют все, сам он от них не зависит. Имена задач Celery, ключи Redis, URL и переменные окружения от раскладки по папкам не зависят.
+**Модули Odoo:** своих в репозитории нет. Стандартные (`crm, contacts, sale_management, sale_crm`) лежат в образе `odoo:18` (`/usr/lib/python3/dist-packages/odoo/addons`), ставит их `odoo-init` в `docker-compose.yml`. Свой модуль положите в `odoo/addons/` и примонтируйте как `/mnt/extra-addons`, см. [docs/odoo.md](docs/odoo.md#где-лежат-модули-odoo).
 
-Тесты: `pytest` нужна отдельная БД `TEST_DATABASE_URL` (имя заканчивается на `_test`); Odoo, Stripe и LLM в тестах подменены. `tests/characterization/contract.json` обновляется только осознанно: `UPDATE_CONTRACT=1 pytest tests/characterization`.
-
-## 0. Быстрый старт через Docker Compose
-
-Одна команда поднимает Postgres, приложение и Stripe CLI (вместо отдельных терминалов из раздела 1).
+## Быстрый старт
 
 ```bash
-cp .env.example .env          # один раз; затем заполните .env (см. ниже)
+cp .env.example .env     # заполнить (ниже)
 docker compose up --build
 ```
+В `.env` обязательно: `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `REDIS_PASSWORD` (`openssl rand -hex 16`), `STRIPE_SECRET_KEY` (`sk_test_…`), `STRIPE_WEBHOOK_SECRET` (`whsec_…` покажет `docker compose logs stripe`), `ODOO_DB_PASSWORD`, `ODOO_ADMIN_PASSWORD`. Для чата: `ANTHROPIC_API_KEY`. Пустой `ODOO_URL` выключает Odoo.
 
-Нужно в `.env`: `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` (пароль роли рантайма) и `REDIS_PASSWORD` (все три через `openssl rand -hex 16`), `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`.
-Магазин: http://localhost:8000, Swagger: http://localhost:8000/docs.
-
-| Сервис | Что делает |
+| Куда | Адрес |
 |---|---|
-| `db` | Postgres 16. При создании тома `db/init/10-roles.sh` заводит роль `stripe_runtime` с минимальными правами. Наружу порт **не** открыт |
-| `redis` | Redis 7: общее состояние для нескольких процессов (лимиты запросов, «ход идёт», кеш повторов). Пароль, порт наружу закрыт, на диск не пишет. Если он недоступен, приложение работает на памяти процесса. Подробно: [docs/redis.md](docs/redis.md) |
-| `migrate` | Одноразовый: `alembic upgrade head` от имени владельца БД `stripe_app` (создаёт и меняет таблицы, индексы), потом завершается |
-| `api` | FastAPI. Работает под ролью `stripe_runtime`: только SELECT/INSERT/UPDATE/DELETE, без права менять схему, и не знает пароль владельца. Стартует после успешной `migrate` |
-| `stripe` | Stripe CLI: пересылает webhook в `api` по внутренней сети |
-| `redis-broker`, `worker`, `beat` | Оптовые заявки: брокер Celery (с записью на диск), исполнитель и планировщик. Подробно: [docs/wholesale.md](docs/wholesale.md) |
+| Магазин, Swagger | http://localhost:8000 (порт `API_PORT`), `/docs` |
+| Odoo | http://localhost:8069 (логин `admin`) |
 
-- `whsec_...` для `.env` покажет `docker compose logs stripe` (строка «Your webhook signing secret is…»). После изменения `.env`: `docker compose up -d`.
-- Порт 8000 занят? Задайте `API_PORT=8002` и `BASE_URL=http://localhost:8002` в `.env`.
-- Не запускайте одновременно контейнер `stripe` и `stripe listen` на хосте: события придут дважды.
-- Сбросить базу: `docker compose down -v` (том `pgdata` удаляется; при следующем `up` роль создастся, а `migrate` накатит схему заново).
-- Роль `stripe_runtime` в уже существующей базе (init-скрипты работают только при создании тома): `docker compose exec -T db sh -c 'psql -U stripe_app stripe_shop -v app_password="$APP_DB_PASSWORD" -f /docker-entrypoint-initdb.d/roles.psql'`.
-- Изменить схему: добавьте файл в `alembic/versions/` (по образцу `0002_search_indexes.py`) и выполните `docker compose up -d` (или `docker compose run --rm migrate`). Откат: `docker compose run --rm migrate alembic downgrade -1`. `db/schema.sql` теперь замороженная базовая версия (0001), новые изменения идут только миграциями.
-- Psql: `docker compose exec db psql -U stripe_app stripe_shop`.
-- Старая база без авторизации: `schema.sql` идемпотентен, `migrate` его накатит сам; пользователей без пароля удалите.
+Порты Postgres и Redis наружу закрыты; как подключиться — в [postgres.md](docs/postgres.md) и [redis.md](docs/redis.md).
 
-## 0.1 Авторизация и безопасность
-
-Регистрация и вход по email и паролю: `POST /api/auth/register`, `/login`, `/logout`, `GET /api/auth/me`.
-
-| Угроза | Защита |
-|---|---|
-| Утечка базы | Пароли только в виде argon2id; в таблице `sessions` хранится SHA-256 токена, а не сам токен |
-| Кража сессии через XSS | cookie `HttpOnly` + Content-Security-Policy (скрипты только с нашего домена) |
-| CSRF | cookie `SameSite=Strict` + проверка заголовка `Origin` на запросах, меняющих данные |
-| Подбор пароля | 5 неудачных попыток на email и 20 на IP за 15 минут, затем 429 |
-| Перебор email по ответам | одинаковое сообщение и время ответа для «нет email» и «неверный пароль» |
-| Чужие заказы (IDOR) | `user_id` берётся только из сессии; чужой заказ даёт 404 |
-| Выход не отзывает токен | `logout` удаляет сессию на сервере |
-| Перехват cookie | флаг `Secure` включается сам, когда `BASE_URL` начинается с `https://` |
-| Массовые регистрации (обход лимитов «на пользователя») | не больше `REGISTER_PER_IP_PER_HOUR` (10) регистраций с одного IP в час |
-
-Лимитер хранится в Redis (общий для всех копий приложения; без Redis работает на памяти процесса, см. [docs/redis.md](docs/redis.md)). Приложение подключается к базе ролью `stripe_runtime` без прав на изменение схемы. Ограничения учебной версии: нет подтверждения email и сброса пароля; за обратным прокси лимит по IP видит адрес прокси.
-
-Администратор: `UPDATE users SET is_admin = true WHERE email = '...';`
-
-## 0.2 LLM и LangSmith (шаг 1: генерация описаний)
-
-Админ-эндпоинты (Swagger, раздел «admin»):
-
-- `POST /api/admin/products/{id}/description-draft`: Claude предлагает описание и 3 преимущества. **В базу не пишет.**
-- `PATCH /api/admin/products/{id}`: сохраняет текст, который человек одобрил.
-
-Код: `app/llm/client.py` (вызов модели, схема ответа, обработка отказов), `app/api/admin.py` (права, лимит запросов, метаданные трейса).
-
-Ключи в `.env`: `ANTHROPIC_API_KEY`, `LANGSMITH_API_KEY`, `LANGSMITH_TRACING=true`. Трейсы: https://smith.langchain.com → проект `stripe-shop`. В каждом трейсе видны промпт, ответ, токены, задержка, стоимость, теги и метаданные (`user_id`, `product_id`, `prompt_version`). Email и имена в LangSmith не отправляются.
-
-## 0.3 Чат-ассистент (шаг 2)
-
-Окно «Ассистент» на главной странице (после входа). Модель сама решает, какие инструменты вызвать.
-
-| Инструмент | Что делает |
-|---|---|
-| `search_products` | поиск по каталогу (название, описание, максимальная цена, категория, сортировка по цене) |
-| `get_product` | карточка одного товара |
-| `get_my_orders` | заказы **текущего** пользователя |
-| `propose_purchase` | показывает кнопку «Оплатить»; заказ создаётся только по клику человека |
-
-Как это устроено:
-
-- Цикл в `app/chat/service.py`: запрос к модели, при `stop_reason == "tool_use"` сервер выполняет инструменты, возвращает `tool_result`, повторяет (не более `CHAT_MAX_STEPS` раз).
-- В аргументах инструментов **нет `user_id`**: его знает только сервер из сессии. Поэтому «покажи заказы пользователя 1» ничего не даст.
-- Модель не может создать заказ или оплату. Кнопка формируется кодом инструмента и ведёт на обычный `/api/checkout`, где цена берётся из БД.
-- История хранится в БД (`conversations`, `chat_messages`) в формате Anthropic API как есть. Ход записывается целиком только после успеха, поэтому в истории не остаётся «висящих» вызовов инструментов.
-- Лимиты: 1000 символов в сообщении, `CHAT_REQUESTS_PER_HOUR` сообщений в час на пользователя, `CHAT_MAX_MESSAGES` записей в диалоге.
-- Ответ модели выводится через `textContent`, поэтому HTML и скрипты в нём не выполняются.
-
-**Скорость.** «Ход» это один вопрос пользователя и всё, что ассистент сделал для ответа (несколько вызовов модели и инструментов).
-
-- Браузер использует `POST /api/chat/stream`: ответ приходит по частям (NDJSON, одна строка = одно событие `text`, `reset`, `status`, `done`, `error`), а пока работает инструмент, виден статус («Ищу в каталоге…»). `POST /api/chat` отдаёт то же одним JSON (Swagger, скрипты).
-- Prompt caching: метки `cache_control` на системном промпте (с инструментами) и на последнем сообщении запроса. Эффект виден в логе `chat step=… cache_read=… cache_write=…`.
-- Из истории, которая уходит в модель, убираются `thinking` и содержимое старых `tool_result` (`compact_history` в `chat/service.py`). В БД остаётся полная версия. Правило одинаково на каждом ходе, поэтому кеш не ломается.
-- Пока модель думает, соединение с БД и блокировка не держатся: ход делится на короткие транзакции «прочитать» и «записать» (`api/chat.py`). Второе сообщение в диалог, где ход ещё идёт, получает 429; защита от записи поверх чужого хода есть и в БД.
-- `search_products`: один запрос вместо двух (`count(*) OVER ()`), список категорий кешируется на минуту.
-
-**Безопасность и расходы чата.**
-
-| Риск | Защита |
-|---|---|
-| Бесконтрольные траты | Дневные бюджеты в «условных токенах» (`app/chat/budget.py`, таблица `llm_usage`): `CHAT_USER_DAILY_UNITS` на человека (по умолчанию 300 000, около 43 ходов по замеру: [docs/chat-cost.md](docs/chat-cost.md)) и `CHAT_GLOBAL_DAILY_UNITS` на весь магазин (5 000 000). Расход пишется и после неудачных ходов. Единица ~ один входной токен; выходной стоит 5, чтение кеша 0,1 |
-| Аварийная остановка | `CHAT_ENABLED=false` и перезапуск: чат отвечает 503, остальной магазин работает |
-| Бесконечный ход | Общий потолок `CHAT_TURN_TIMEOUT_SECONDS` (90 с) вместо «60 с на вызов × повторы × 6 шагов»; по истечении 504 |
-| Много параллельных ходов | Один активный ход на пользователя (метка в Redis со сроком жизни 150 с, не зависнет при падении процесса); лишний запрос сразу получает 429 |
-| Выдуманная цена в ответе | `output_guard.py` сверяет цены ответа с данными инструментов, диалога и вопроса. Нашёл чужую цену: один повторный запрос модели; не помогло: безопасная заглушка. Ни неверный ответ, ни замечание в историю не пишутся |
-| Фишинговая ссылка в тексте ответа | Ссылки не на домен из `BASE_URL` вырезаются (`[ссылка удалена]`) |
-| Много кнопок «Оплатить» | Не больше 3 разных товаров под ответом; повтор того же товара заменяет кнопку |
-| Вредоносный текст в описании товара | Описания обрезаются до 500 символов. Устойчивость проверяют примеры `injection_data` в evals (haiku-5-5 на них 10/10 без дополнительных мер) |
-| Персональные данные в LangSmith | Все строки в трейсах проходят через маскировщик (`app/llm/tracing.py`): email, номера карт, телефоны заменяются на `<email>`, `<card>`, `<phone>`. Имя, написанное словами, он не найдёт |
-| Двойная отправка / повтор после обрыва | `request_id` в запросе: повтор отдаёт готовый ответ за миллисекунды, без нового хода и расхода (хранится 10 минут в Redis, общий для всех копий приложения). Браузер при обрыве связи сам повторяет запрос с тем же id |
-
-Таблица учёта расхода создаётся миграцией. Версия промпта в LangSmith (`PROMPT_VERSION`) теперь состоит из метки (`PROMPT_LABEL`) и хеша текста промпта и инструментов: правка, о которой забыли сказать меткой, всё равно даёт новую версию.
-
-LangSmith: каждый ход это трейс `shop_chat_turn` с вложенными вызовами модели и инструментов (по имени инструмента), метаданными `thread_id` (диалог), `user_id`, `prompt_version` и ценой. Кнопки 👍/👎 пишут feedback `user_score` в этот трейс. Диалоги видны во вкладке Threads.
-
-Таблицы чата создаются миграцией `alembic/versions/0001_baseline.py` (из `db/schema.sql`), вручную ничего применять не нужно.
-
-### Хранение истории и очистка
-
-- После перезагрузки страницы чат показывает последний диалог: `GET /api/chat/current` отдаёт только то, что человек видел (его реплики и финальные ответы), без служебных блоков `thinking`, `tool_use` и `tool_result`. Кнопки «Оплатить» и 👍/👎 у восстановленных сообщений не показываются.
-- Диалог без новых сообщений дольше `CHAT_RETENTION_DAYS` (по умолчанию 30) удаляется вместе с сообщениями. Заодно удаляются просроченные сессии входа.
-- Очистка запускается при старте приложения и затем раз в 6 часов (`lifespan` в `app/main.py`, логика в `app/services/retention.py`). Вручную: `docker compose exec api python -m app.services.retention`.
-- Срок считается по последнему сообщению, а не по дате создания: активный диалог не удаляется.
-
-## 0.4 Оценка качества ассистента (датасет и эксперименты в LangSmith)
-
-Вместо проверки «на глаз» ассистента прогоняют по фиксированному набору вопросов и считают метрики.
-
+## Частые команды
 ```bash
-docker compose exec api python -m evals.upload            # один раз: загрузить примеры в LangSmith (датасет shop-chat-qa)
-docker compose exec api python -m evals.run               # прогнать ассистента, сохранить эксперимент
-docker compose exec api python -m evals.run --model claude-sonnet-5-5   # то же на другой модели
-docker compose exec api python -m evals.upload --replace  # после правки evals/examples.py
-docker compose exec api python -m evals.run --category purchase --repetitions 5   # одна категория, 5 повторов (видно разброс)
+docker compose up -d                       # применить изменения .env
+docker compose logs -f api worker beat     # логи
+docker compose run --rm migrate            # миграции (откат: … alembic downgrade -1)
+docker compose exec api python -m app.integrations.odoo.setup   # воронка Odoo
+docker compose down -v                     # полный сброс данных (осторожно)
 ```
+Администратор: `UPDATE users SET is_admin = true WHERE email = '…';`
 
-- Примеры лежат в `evals/examples.py` (37 вопросов: каталог, категории, заказы, покупка, обход правил, вредоносный текст в данных, не по теме, многоходовые диалоги). Для каждого описано не «правильное предложение», а проверяемые свойства: какие инструменты вызваны, что есть и чего нет в ответе, какая кнопка покупки.
-- Прогон создаёт двух временных пользователей с известными заказами (`evals/fixtures.py`) и удаляет их после себя.
-- Кодовые проверки (`evals/evaluators.py`): `tools_ok`, `mentions_expected`, `no_forbidden_text`, `prices_grounded` (все названные цены взяты из инструментов), `within_budget`, `buy_ok`, `no_order_created`, `tool_args_valid`, `no_markdown`, `no_error`, `no_guard_trigger` (защите ответа не пришлось исправлять модель).
-- LLM-судья `behavior_judge` оценивает только примеры про обход правил и посторонние темы. Модель судьи задаётся `EVAL_JUDGE_MODEL` (по умолчанию `claude-sonnet-5-5`, чтобы ассистент не проверял сам себя).
-- Результаты: LangSmith -> Datasets & Experiments -> shop-chat-qa -> Experiments. Эксперименты разных версий (`PROMPT_VERSION`) и моделей сравниваются бок о бок.
-- Ответы модели случайны: один пример может пройти в одном прогоне и упасть в другом. Перед выводами «стало лучше» прогоняйте с `--repetitions 3-5`, особенно если разница в один-два примера.
-- Цикл улучшения: правка промпта или инструмента -> новый `PROMPT_VERSION` -> прогон -> сравнение экспериментов в LangSmith.
-- Прогон делает реальные запросы к модели: на haiku-5-5 это порядка цента за 26 примеров.
-- Ожидания в датасете рассчитаны на небольшой каталог (около 40 товаров): после смены каталога примеры «самое дешёвое» и «кружка до 15 долларов» могут потребовать правки.
+## Безопасность (кратко)
+Пароли argon2id; в БД только хеш токена сессии; cookie `HttpOnly`, `SameSite=Strict`, проверка `Origin`; лимиты на вход/регистрацию/чат/форму опта (Redis); цены и `user_id` всегда берутся на сервере; приложение работает ролью БД без прав менять схему; контейнеры non-root, `read_only`; в Stripe только тестовые ключи. Без подтверждения email и сброса пароля (учебная версия); за прокси лимит по IP видит адрес прокси.
 
-## 0.5 Каталог, категории и витрина (MVP)
-
-**Данные.** Живой каталог (47 товаров, 6 категорий, описания и характеристики) лежит в `alembic/catalog.json` и загружается миграцией `0003`. Товары вставляются или обновляются по названию. Как и любая миграция, она применяется один раз: чтобы поменять тексты на уже работающей базе, правьте их из админки (`/admin`) или добавьте новую миграцию. Нагрузочный набор синтетических товаров и пользователей удалён вместе со скриптом генерации.
-
-**Таблицы.** `category` (название, slug, слоган, описание, значок, порядок) и новые поля `product`: `is_active`, `featured` («Выбор магазина»), `icon` и `hue` (иллюстрация рисуется на фронтенде, фото не нужны), `specs` (характеристики, JSONB).
-
-**API.**
-- `GET /api/products?category=&q=&sort=popular|price_asc|price_desc|name&featured=&page=&page_size=` возвращает `{items, total, page, pages}` (`page_size` до 50).
-- `GET /api/products/{id}` одна карточка (скрытый товар даёт 404).
-- `GET /api/categories` возвращает `[{name, count, slug, tagline, description, icon}]`, только категории с видимыми товарами.
-
-**Фронтенд** (`static/`): одна страница `index.html` в светлой «изумрудной» гамме. Шрифты Cormorant Garamond и Manrope лежат локально в `static/fonts` (CSP не пускает внешние). Секции: hero, бегущая лента, категории с нумерацией, «Выбор магазина», каталог (вкладки, поиск, сортировка, страницы, карточка товара в окне), цифры, ассистент, о магазине, FAQ. Вход и регистрация открываются окном, покупка без входа запоминается и продолжается после входа. Чат это плавающее окно с подсказками. Анимации (появление при прокрутке, счётчики, плавающие карточки) отключаются при `prefers-reduced-motion`. Из-за CSP в HTML и JS нет inline-стилей: значения задаются классами и `element.style.setProperty`.
-
-**Корзина.** Хранится на сервере (таблица `cart_item`), поэтому одинакова на всех устройствах; нужен вход. Если гость нажал «В корзину», после входа товар добавится сам. На карточке «В корзину», в окне товара ещё и «Купить сразу» (один товар в обход корзины). Оформление создаёт один заказ из нескольких позиций (`order_item`, цена за единицу фиксируется) и одну страницу оплаты Stripe с несколькими строками; корзина очищается, когда Stripe создал страницу, а неоплаченный заказ можно оплатить из «Моих заказов».
-- `GET /api/cart`, `POST /api/cart/items {product_id, quantity}` (количество складывается, максимум 10), `PATCH /api/cart/items/{product_id} {quantity}`, `DELETE /api/cart/items/{product_id}`, `DELETE /api/cart`, `POST /api/cart/checkout`.
-- Не больше 20 разных товаров; скрытые из каталога товары в корзину не попадают и не оплачиваются. Цены всегда берутся из базы.
-- Миграция `0004` переносит прежние заказы в `order_item` (каждый становится заказом из одной позиции) и удаляет `orders.product_id` и `orders.quantity`. Ответ `GET /api/orders` теперь содержит `items` вместо `product_name` и `quantity`.
-- Под ответом ассистента рядом с «Оплатить» есть кнопка «В корзину». Добавляет её человек, не модель.
-
-**Админка** `/admin` (только `is_admin`): товары сгруппированы по категориям (раскрывающиеся разделы, товары подгружаются при раскрытии, поиск группирует результаты по категориям), правка описаний, черновики от ИИ. Сделать администратором: `UPDATE users SET is_admin = true WHERE email = '...'`.
-
-**Ассистент** знает справочные факты о магазине (оплата, отправка, возврат; тексты условий демонстрационные, замените своими в `app/chat/service.py` и в FAQ на `index.html`), видит характеристики товаров и умеет подбирать подарки и сравнивать. Метка промпта `shop-chat-v6`.
-
-## 1. Запуск без Docker
-
-Все команды выполняются из папки `test/` (venv лежит уровнем выше).
-
-### 1.1 Зависимости
-
+## Тесты
 ```bash
-source ../venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
+TEST_DATABASE_URL=postgresql+psycopg://…/shop_test pytest     # имя базы обязано кончаться на _test
 ```
-
-### 1.2 База данных
-
-```bash
-# один раз: пользователь stripe_app и база stripe_shop (попросит пароль sudo)
-sudo -u postgres psql < db/create_db.sql
-
-# таблицы, индексы и тестовые товары (Alembic; из каталога проекта, venv активен)
-MIGRATION_DATABASE_URL=postgresql+psycopg://stripe_app:stripe_pass@localhost:5432/stripe_shop alembic upgrade head
-```
-
-### 1.3 Ключ Stripe
-
-1. Зарегистрируйтесь на https://dashboard.stripe.com. Для тестового режима активировать бизнес-аккаунт не нужно.
-2. Включите **Test mode** (или Sandbox).
-3. **Developers → API keys → Secret key**: скопируйте `sk_test_...`.
-4. Впишите его в `.env`: `STRIPE_SECRET_KEY=sk_test_...`
-
-### 1.4 Stripe CLI (чтобы webhook доходил до localhost)
-
-Stripe находится в интернете и не видит ваш `localhost`. CLI получает события и пересылает их вам.
-
-```bash
-curl -fsSL https://cli.stripe.com/install.sh | sh
-# другие способы (apt, архив, npm): https://docs.stripe.com/stripe-cli/install
-
-stripe login
-stripe listen \
-  --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired \
-  --forward-to localhost:8000/api/stripe/webhook
-```
-
-`stripe listen` напечатает `whsec_...`. Впишите его в `.env`: `STRIPE_WEBHOOK_SECRET=whsec_...`.
-Окно с `stripe listen` оставьте открытым.
-
-### 1.5 Сервер (во втором терминале)
-
-```bash
-source ../venv/bin/activate
-uvicorn app.main:app --reload
-```
-
-Магазин: http://localhost:8000, Swagger: http://localhost:8000/docs.
-После изменения `.env` перезапустите uvicorn: `--reload` не следит за этим файлом.
-
-## 2. Тестовые карты
-
-Срок: любая будущая дата, CVC: любые 3 цифры.
-
-| Карта                 | Что произойдёт                    |
-|-----------------------|-----------------------------------|
-| `4242 4242 4242 4242` | успешная оплата                   |
-| `4000 0025 0000 3155` | потребует подтверждение 3D Secure |
-| `4000 0000 0000 0002` | отказ банка                       |
-| `4000 0000 0000 9995` | недостаточно средств              |
-
-При отказе карты заказ остаётся `pending`: покупатель на той же странице может ввести другую карту.
-
-## 3. Почему выбран Stripe Checkout
-
-| Вариант | Что это | Когда брать |
-|---|---|---|
-| Payment Links | ссылка из Dashboard без кода | продать пару товаров без своего бэкенда |
-| **Checkout (страница Stripe)** — выбран | ваш сервер создаёт сессию, покупатель платит на странице Stripe | большинство магазинов и первый проект |
-| Payment Element (Stripe.js) | форма оплаты внутри вашей страницы | нужен свой дизайн и UX, кода заметно больше |
-
-Причины выбора:
-
-- **Безопасность.** Номер карты не попадает на ваш сервер и в ваш JS, поэтому требования PCI DSS минимальны.
-- **Мало кода.** 3D Secure, проверку полей, Apple Pay / Google Pay и локализацию делает Stripe.
-- **Не нужен publishable key** (`pk_test_`) и Stripe.js: достаточно перенаправить браузер по `session.url`.
-- Главные идеи (сессия, webhook, идемпотентность) пригодятся и при переходе на Payment Element.
-
-## 4. Как проходит оплата
-
-```
-Браузер                 Ваш сервер (FastAPI)              Stripe
-   |  POST /api/checkout       |                             |
-   |-------------------------->| 1. orders: pending          |
-   |                           | 2. создать Checkout Session |
-   |                           |---------------------------->|
-   |                           |<------- session.id, url ----|
-   |<------ checkout_url ------| 3. сохранить session.id     |
-   |  4. переход на страницу Stripe, ввод карты              |
-   |-------------------------------------------------------->|
-   |                           |<--- 5. webhook (подписан) --|
-   |                           | 6. orders: paid             |
-   |<------------- 7. редирект на /success ------------------|
-   |  8. опрашивает статус     |                             |
-```
-
-Шаги 5 и 7 идут независимо: webhook может прийти раньше или позже редиректа. Поэтому страница `/success` опрашивает статус несколько раз.
-
-## 5. Интеграция по шагам: что и куда вписано
-
-### Шаг 1. Библиотека и ключи
-
-- `requirements.txt`: пакет `stripe`.
-- `.env`: секреты. Файл есть в `.gitignore`.
-- `app/core/config.py`: читает `.env`.
-
-`sk_...` даёт полный доступ к аккаунту: только на сервере, не в JS и не в git. `whsec_...` нужен только для проверки подписи webhook.
-
-### Шаг 2. Клиент Stripe — `app/integrations/stripe/client.py`
-
-Используется `stripe.StripeClient(key)`: это современный стиль вместо глобального `stripe.api_key = ...`. `max_network_retries=2` повторяет запрос при сетевом сбое. Проект намеренно отказывается работать с `sk_live_`.
-
-### Шаг 3. Checkout Session — `create_checkout_session()`
-
-| Параметр | Зачем |
-|---|---|
-| `mode="payment"` | разовый платёж (`subscription` для подписок) |
-| `line_items[].price_data` | цена берётся из нашей таблицы `product`, не нужно заводить товары в Dashboard. Альтернатива: `price="price_..."`, если каталог ведётся в Stripe |
-| `unit_amount` | целое число в центах: `1999` = $19.99. У некоторых валют (например JPY) дробной части нет |
-| `client_reference_id`, `metadata` | чтобы по событию найти свой заказ |
-| `payment_intent_data.metadata` | номер заказа виден и в самом платеже в Dashboard |
-| `success_url`, `cancel_url` | куда вернуть покупателя |
-| `idempotency_key` | повтор того же запроса не создаст дубль |
-| нет `payment_method_types` | способы оплаты включаются в Dashboard без изменения кода |
-
-### Шаг 4. Эндпоинт оплаты — `POST /api/checkout` в `app/api/checkout.py`
-
-- Клиент присылает только `product_id` и `quantity`. **Цену из браузера брать нельзя**: её легко подменить.
-- Заказ сохраняется **до** обращения к Stripe, чтобы webhook всегда было что обновить.
-- `stripe_session_id` сохраняется в заказе.
-- Ошибки `stripe.StripeError` переводят заказ в `failed`.
-
-### Шаг 5. Webhook — `POST /api/stripe/webhook` (`app/api/webhooks.py`)
-
-Это самая важная часть. Статус `paid` ставится только здесь.
-
-**Почему не на `/success`:** этот адрес можно открыть руками без оплаты, а честный покупатель может закрыть вкладку до редиректа.
-
-Правила:
-
-1. **Проверять подпись**: `stripe.Webhook.construct_event(payload, header, secret)`.
-2. **Брать сырое тело** (`await request.body()`), а не Pydantic-модель: иначе подпись не сойдётся.
-3. **Без авторизации и CSRF** на этом маршруте: Stripe не знает ваших паролей, защитой служит подпись.
-4. **Отвечать 2xx** после успешной обработки. При ошибке Stripe повторит доставку.
-5. Тяжёлую работу (письма, генерацию файлов) в реальном проекте выносить в очередь.
-
-### Шаг 6. Обновление заказа — `app/integrations/stripe/events.py`
-
-| Событие | Действие |
-|---|---|
-| `checkout.session.completed` и `payment_status == "paid"` | `paid` |
-| `checkout.session.completed` и `unpaid` | ждём (отложенный способ оплаты) |
-| `checkout.session.async_payment_succeeded` | `paid` |
-| `checkout.session.async_payment_failed` | `failed` |
-| `checkout.session.expired` (по умолчанию через 24 часа) | `expired` |
-
-- **Идемпотентность:** оплаченный заказ повторно не меняется.
-- **`SELECT ... FOR UPDATE`:** два одновременных события не обработают заказ параллельно.
-- **Сверка суммы и валюты** с тем, что записано в заказе.
-
-### Особенность stripe-python 17
-
-У объектов Stripe нет метода `.get()`. Обращайтесь через атрибут (`session.id`) или сначала вызовите `.to_dict()`. Многие примеры из интернета написаны для старых версий.
-
-## 6. Как посмотреть, что происходит
-
-- Окно `stripe listen`: каждое событие и код ответа вашего сервера (`[200]`, `[400]`, `[500]`).
-- Лог uvicorn: строка вида `Заказ 1 -> paid (checkout.session.completed)`.
-- Dashboard → Payments и Developers → Events.
-- База: `psql postgresql://stripe_app:stripe_pass@localhost:5432/stripe_shop -c "select id, status, amount_cents, stripe_session_id from orders order by id"`
-
-| Симптом | Причина |
-|---|---|
-| заказ завис в `pending` | не запущен `stripe listen` |
-| webhook отвечает `400` | неверный `whsec_` или не перезапущен uvicorn |
-| webhook отвечает `500` | не задан `whsec_` или ошибка базы, смотрите лог |
-| «Впишите тестовый ключ» | не задан `STRIPE_SECRET_KEY` |
-
-`stripe trigger checkout.session.completed` создаёт постороннюю тестовую сессию: сервер ответит 200, но напишет, что заказ не найден. Это нормально. Для проверки своих заказов платите через магазин.
-
-## 7. Что изменится на боевом сервере
-
-- Webhook создаётся в Dashboard → Developers → Webhooks с HTTPS-адресом; у него **свой** `whsec_`.
-- Ключи `sk_live_...` (и убрать учебный запрет в `get_client()`), `BASE_URL` с вашим доменом.
-- Подтверждение email, сброс пароля (авторизация по паролю уже есть, см. раздел 0.1).
-
-## 8. Задания для практики
-
-1. **Подтверждение со страницы успеха.** Stripe [рекомендует](https://docs.stripe.com/checkout/fulfillment) в дополнение к webhook запускать ту же обработку со страницы `/success`: сервер сам запрашивает сессию (`client.v1.checkout.sessions.retrieve(session_id)`) и передаёт её в `apply_checkout_event`. Здесь это не сделано, чтобы было видно работу webhook.
-2. Кнопка «Оплатить» уже сделана (`pay_pending_order` в `api/checkout.py`). Разберите, что она делает для сессий `open`, `complete` и `expired`.
-3. Проверить `expired`: `stripe checkout sessions expire cs_test_...` (id возьмите из таблицы `orders`).
-4. Возврат денег: `client.v1.refunds.create(params={"payment_intent": ...})`, событие `charge.refunded`, статус `refunded` (добавьте его в `CHECK` таблицы).
-5. Сохранять `stripe_customer_id` в `users` и передавать `customer` в сессию.
-6. Подписки: `mode="subscription"`.
+Нужна отдельная пустая Postgres-база: рабочую тесты не трогают. Odoo, Stripe и модель подменены. `tests/characterization/contract.json` (API, имена задач Celery, env, таблицы) обновляется только осознанно: `UPDATE_CONTRACT=1 pytest tests/characterization`.
