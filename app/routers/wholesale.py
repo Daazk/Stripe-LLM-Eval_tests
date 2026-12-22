@@ -74,7 +74,9 @@ def create_request(
         return WholesaleOut(id=0, number="WS-00000", status="accepted")
 
     ip = request.client.host if request.client else "unknown"
-    if not by_ip.hit(ip):
+    # Блокируем уже исчерпавших лимит, но в счёт идут только ПРИНЯТЫЕ заявки (hit ниже, после коммита):
+    # отклонённые валидацией попытки (мало штук, опечатка в email) лимит не расходуют
+    if by_ip.is_blocked(ip):
         raise HTTPException(429, "Слишком много заявок с вашего адреса. Попробуйте через час.",
                             headers={"Retry-After": str(by_ip.retry_after(ip) or 3600)})
 
@@ -125,6 +127,8 @@ def create_request(
         if existing:
             return _out(existing, duplicate=True)
         raise
+
+    by_ip.hit(ip)
 
     # Только после коммита, и уже после ответа покупателю: Celery увидит заявку в БД, а медленный брокер не задержит ответ
     background.add_task(enqueue, req.id)

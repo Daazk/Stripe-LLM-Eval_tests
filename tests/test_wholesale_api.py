@@ -206,3 +206,12 @@ def test_admin_retry_only_for_failed(queued):
 def test_admin_endpoints_require_admin():
     assert client.get("/api/admin/wholesale").status_code == 401
     assert client.post("/api/admin/wholesale/1/retry").status_code == 401
+
+
+def test_rejected_attempts_do_not_burn_rate_limit(queued):
+    from app.core.config import settings
+
+    p1, _ = products()
+    for _ in range(settings.wholesale_requests_per_hour_per_ip + 3):  # мало штук: 422, лимит не тратится
+        assert client.post("/api/wholesale", json=payload(items=[{"product_id": p1.id, "quantity": 1}])).status_code == 422
+    assert client.post("/api/wholesale", json=payload()).status_code == 200
