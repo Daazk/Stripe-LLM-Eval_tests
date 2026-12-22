@@ -14,7 +14,7 @@ from app.models import Product
 from app.models.wholesale import WholesaleRequest, WholesaleRequestItem
 from app.services import odoo_wholesale as ow
 from app.services import wholesale as svc
-from tests.fake_odoo import FakeOdoo, down
+from tests.fakes.odoo import FakeOdoo, down
 
 
 def make_request(sku_override=None, qty=(15, 10)) -> int:

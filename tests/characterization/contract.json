@@ -1,0 +1,2772 @@
+{
+ "celery_acks_late": true,
+ "celery_beat": {
+  "requeue-wholesale": {
+   "schedule": 30.0,
+   "task": "wholesale.requeue_stuck"
+  }
+ },
+ "celery_tasks": [
+  "wholesale.requeue_stuck",
+  "wholesale.send_to_odoo"
+ ],
+ "env_settings": [
+  "anthropic_api_key",
+  "base_url",
+  "celery_broker_url",
+  "chat_enabled",
+  "chat_global_daily_units",
+  "chat_max_messages",
+  "chat_max_steps",
+  "chat_requests_per_hour",
+  "chat_retention_days",
+  "chat_turn_timeout_seconds",
+  "chat_user_daily_units",
+  "currency",
+  "database_url",
+  "enable_docs",
+  "llm_effort",
+  "llm_max_tokens",
+  "llm_model",
+  "llm_requests_per_hour",
+  "odoo_admin_password",
+  "odoo_db",
+  "odoo_login",
+  "odoo_url",
+  "redis_url",
+  "register_per_ip_per_hour",
+  "session_cookie",
+  "session_ttl_hours",
+  "stripe_secret_key",
+  "stripe_webhook_secret",
+  "wholesale_autocreate_products",
+  "wholesale_backoff_base_seconds",
+  "wholesale_backoff_cap_seconds",
+  "wholesale_dedupe_minutes",
+  "wholesale_lease_seconds",
+  "wholesale_max_attempts",
+  "wholesale_max_line_quantity",
+  "wholesale_max_lines",
+  "wholesale_min_total_quantity",
+  "wholesale_requests_per_hour_per_ip",
+  "wholesale_sweep_seconds"
+ ],
+ "openapi": {
+  "components": {
+   "schemas": {
+    "AdminProductOut": {
+     "description": "Товар для админки: видны и скрытые.",
+     "properties": {
+      "category": {
+       "default": "Прочее",
+       "title": "Category",
+       "type": "string"
+      },
+      "currency": {
+       "default": "",
+       "title": "Currency",
+       "type": "string"
+      },
+      "description": {
+       "title": "Description",
+       "type": "string"
+      },
+      "featured": {
+       "default": false,
+       "title": "Featured",
+       "type": "boolean"
+      },
+      "hue": {
+       "default": 160,
+       "title": "Hue",
+       "type": "integer"
+      },
+      "icon": {
+       "default": "gift",
+       "title": "Icon",
+       "type": "string"
+      },
+      "id": {
+       "title": "Id",
+       "type": "integer"
+      },
+      "is_active": {
+       "default": true,
+       "title": "Is Active",
+       "type": "boolean"
+      },
+      "name": {
+       "title": "Name",
+       "type": "string"
+      },
+      "price_cents": {
+       "title": "Price Cents",
+       "type": "integer"
+      },
+      "sku": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sku"
+      },
+      "specs": {
+       "default": [],
+       "items": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "title": "Specs",
+       "type": "array"
+      }
+     },
+     "required": [
+      "id",
+      "name",
+      "description",
+      "price_cents"
+     ],
+     "title": "AdminProductOut",
+     "type": "object"
+    },
+    "AdminProductPage": {
+     "properties": {
+      "items": {
+       "items": {
+        "$ref": "#/components/schemas/AdminProductOut"
+       },
+       "title": "Items",
+       "type": "array"
+      },
+      "page": {
+       "title": "Page",
+       "type": "integer"
+      },
+      "pages": {
+       "title": "Pages",
+       "type": "integer"
+      },
+      "total": {
+       "title": "Total",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "items",
+      "total",
+      "page",
+      "pages"
+     ],
+     "title": "AdminProductPage",
+     "type": "object"
+    },
+    "CartAdd": {
+     "properties": {
+      "product_id": {
+       "title": "Product Id",
+       "type": "integer"
+      },
+      "quantity": {
+       "default": 1,
+       "maximum": 10.0,
+       "minimum": 1.0,
+       "title": "Quantity",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "product_id"
+     ],
+     "title": "CartAdd",
+     "type": "object"
+    },
+    "CartLineOut": {
+     "properties": {
+      "category": {
+       "title": "Category",
+       "type": "string"
+      },
+      "hue": {
+       "title": "Hue",
+       "type": "integer"
+      },
+      "icon": {
+       "title": "Icon",
+       "type": "string"
+      },
+      "line_total_cents": {
+       "title": "Line Total Cents",
+       "type": "integer"
+      },
+      "name": {
+       "title": "Name",
+       "type": "string"
+      },
+      "product_id": {
+       "title": "Product Id",
+       "type": "integer"
+      },
+      "quantity": {
+       "title": "Quantity",
+       "type": "integer"
+      },
+      "unit_price_cents": {
+       "title": "Unit Price Cents",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "product_id",
+      "name",
+      "category",
+      "icon",
+      "hue",
+      "unit_price_cents",
+      "quantity",
+      "line_total_cents"
+     ],
+     "title": "CartLineOut",
+     "type": "object"
+    },
+    "CartOut": {
+     "properties": {
+      "count": {
+       "title": "Count",
+       "type": "integer"
+      },
+      "currency": {
+       "title": "Currency",
+       "type": "string"
+      },
+      "items": {
+       "items": {
+        "$ref": "#/components/schemas/CartLineOut"
+       },
+       "title": "Items",
+       "type": "array"
+      },
+      "total_cents": {
+       "title": "Total Cents",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "items",
+      "count",
+      "total_cents",
+      "currency"
+     ],
+     "title": "CartOut",
+     "type": "object"
+    },
+    "CartSet": {
+     "properties": {
+      "quantity": {
+       "maximum": 10.0,
+       "minimum": 1.0,
+       "title": "Quantity",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "quantity"
+     ],
+     "title": "CartSet",
+     "type": "object"
+    },
+    "CategoryCreate": {
+     "description": "Новая категория от администратора. slug строится из названия на сервере.",
+     "properties": {
+      "description": {
+       "default": "",
+       "maxLength": 2000,
+       "title": "Description",
+       "type": "string"
+      },
+      "icon": {
+       "default": "gift",
+       "pattern": "^[a-z]{1,30}$",
+       "title": "Icon",
+       "type": "string"
+      },
+      "name": {
+       "maxLength": 50,
+       "minLength": 1,
+       "title": "Name",
+       "type": "string"
+      },
+      "tagline": {
+       "default": "",
+       "maxLength": 200,
+       "title": "Tagline",
+       "type": "string"
+      }
+     },
+     "required": [
+      "name"
+     ],
+     "title": "CategoryCreate",
+     "type": "object"
+    },
+    "CategoryOut": {
+     "properties": {
+      "count": {
+       "title": "Count",
+       "type": "integer"
+      },
+      "description": {
+       "default": "",
+       "title": "Description",
+       "type": "string"
+      },
+      "icon": {
+       "default": "gift",
+       "title": "Icon",
+       "type": "string"
+      },
+      "name": {
+       "title": "Name",
+       "type": "string"
+      },
+      "slug": {
+       "default": "",
+       "title": "Slug",
+       "type": "string"
+      },
+      "tagline": {
+       "default": "",
+       "title": "Tagline",
+       "type": "string"
+      }
+     },
+     "required": [
+      "name",
+      "count"
+     ],
+     "title": "CategoryOut",
+     "type": "object"
+    },
+    "ChatAction": {
+     "description": "Кнопка под ответом. Формируется кодом инструмента, а не текстом модели.",
+     "properties": {
+      "product_id": {
+       "title": "Product Id",
+       "type": "integer"
+      },
+      "product_name": {
+       "title": "Product Name",
+       "type": "string"
+      },
+      "quantity": {
+       "title": "Quantity",
+       "type": "integer"
+      },
+      "total": {
+       "title": "Total",
+       "type": "string"
+      },
+      "type": {
+       "const": "buy",
+       "title": "Type",
+       "type": "string"
+      }
+     },
+     "required": [
+      "type",
+      "product_id",
+      "product_name",
+      "quantity",
+      "total"
+     ],
+     "title": "ChatAction",
+     "type": "object"
+    },
+    "ChatHistoryOut": {
+     "description": "Последний диалог пользователя в виде, пригодном для показа (без служебных блоков).",
+     "properties": {
+      "conversation_id": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Conversation Id"
+      },
+      "full": {
+       "default": false,
+       "title": "Full",
+       "type": "boolean"
+      },
+      "messages": {
+       "default": [],
+       "items": {
+        "$ref": "#/components/schemas/HistoryMessage"
+       },
+       "title": "Messages",
+       "type": "array"
+      }
+     },
+     "title": "ChatHistoryOut",
+     "type": "object"
+    },
+    "ChatIn": {
+     "properties": {
+      "conversation_id": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Conversation Id"
+      },
+      "message": {
+       "maxLength": 1000,
+       "minLength": 1,
+       "title": "Message",
+       "type": "string"
+      },
+      "request_id": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Request Id"
+      }
+     },
+     "required": [
+      "message"
+     ],
+     "title": "ChatIn",
+     "type": "object"
+    },
+    "ChatOut": {
+     "properties": {
+      "actions": {
+       "default": [],
+       "items": {
+        "$ref": "#/components/schemas/ChatAction"
+       },
+       "title": "Actions",
+       "type": "array"
+      },
+      "conversation_id": {
+       "title": "Conversation Id",
+       "type": "integer"
+      },
+      "reply": {
+       "title": "Reply",
+       "type": "string"
+      },
+      "run_id": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Run Id"
+      }
+     },
+     "required": [
+      "conversation_id",
+      "reply"
+     ],
+     "title": "ChatOut",
+     "type": "object"
+    },
+    "CheckoutCreate": {
+     "properties": {
+      "product_id": {
+       "title": "Product Id",
+       "type": "integer"
+      },
+      "quantity": {
+       "default": 1,
+       "maximum": 10.0,
+       "minimum": 1.0,
+       "title": "Quantity",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "product_id"
+     ],
+     "title": "CheckoutCreate",
+     "type": "object"
+    },
+    "CheckoutOut": {
+     "properties": {
+      "checkout_url": {
+       "title": "Checkout Url",
+       "type": "string"
+      },
+      "order_id": {
+       "title": "Order Id",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "order_id",
+      "checkout_url"
+     ],
+     "title": "CheckoutOut",
+     "type": "object"
+    },
+    "DescriptionDraft": {
+     "description": "Форма ответа. По этой схеме API заставляет модель вернуть валидный JSON.",
+     "properties": {
+      "description": {
+       "description": "Описание товара, 2-3 предложения, не длиннее 400 символов",
+       "title": "Description",
+       "type": "string"
+      },
+      "highlights": {
+       "description": "Ровно 3 коротких преимущества, каждое до 60 символов",
+       "items": {
+        "type": "string"
+       },
+       "title": "Highlights",
+       "type": "array"
+      }
+     },
+     "required": [
+      "description",
+      "highlights"
+     ],
+     "title": "DescriptionDraft",
+     "type": "object"
+    },
+    "DraftRequest": {
+     "properties": {
+      "hints": {
+       "default": "",
+       "description": "Пожелания редактора, например: упор на подарок",
+       "maxLength": 500,
+       "title": "Hints",
+       "type": "string"
+      }
+     },
+     "title": "DraftRequest",
+     "type": "object"
+    },
+    "FeedbackIn": {
+     "properties": {
+      "comment": {
+       "anyOf": [
+        {
+         "maxLength": 500,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Comment"
+      },
+      "run_id": {
+       "format": "uuid",
+       "title": "Run Id",
+       "type": "string"
+      },
+      "score": {
+       "enum": [
+        0,
+        1
+       ],
+       "title": "Score",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "run_id",
+      "score"
+     ],
+     "title": "FeedbackIn",
+     "type": "object"
+    },
+    "HTTPValidationError": {
+     "properties": {
+      "detail": {
+       "items": {
+        "$ref": "#/components/schemas/ValidationError"
+       },
+       "title": "Detail",
+       "type": "array"
+      }
+     },
+     "title": "HTTPValidationError",
+     "type": "object"
+    },
+    "HistoryMessage": {
+     "properties": {
+      "role": {
+       "enum": [
+        "user",
+        "assistant"
+       ],
+       "title": "Role",
+       "type": "string"
+      },
+      "text": {
+       "title": "Text",
+       "type": "string"
+      }
+     },
+     "required": [
+      "role",
+      "text"
+     ],
+     "title": "HistoryMessage",
+     "type": "object"
+    },
+    "LoginIn": {
+     "properties": {
+      "email": {
+       "format": "email",
+       "title": "Email",
+       "type": "string"
+      },
+      "password": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Password",
+       "type": "string"
+      }
+     },
+     "required": [
+      "email",
+      "password"
+     ],
+     "title": "LoginIn",
+     "type": "object"
+    },
+    "OrderItemOut": {
+     "properties": {
+      "product_id": {
+       "title": "Product Id",
+       "type": "integer"
+      },
+      "product_name": {
+       "title": "Product Name",
+       "type": "string"
+      },
+      "quantity": {
+       "title": "Quantity",
+       "type": "integer"
+      },
+      "unit_price_cents": {
+       "title": "Unit Price Cents",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "product_id",
+      "product_name",
+      "quantity",
+      "unit_price_cents"
+     ],
+     "title": "OrderItemOut",
+     "type": "object"
+    },
+    "OrderOut": {
+     "properties": {
+      "amount_cents": {
+       "title": "Amount Cents",
+       "type": "integer"
+      },
+      "created_at": {
+       "format": "date-time",
+       "title": "Created At",
+       "type": "string"
+      },
+      "currency": {
+       "title": "Currency",
+       "type": "string"
+      },
+      "id": {
+       "title": "Id",
+       "type": "integer"
+      },
+      "items": {
+       "items": {
+        "$ref": "#/components/schemas/OrderItemOut"
+       },
+       "title": "Items",
+       "type": "array"
+      },
+      "paid_at": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Paid At"
+      },
+      "status": {
+       "title": "Status",
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "items",
+      "amount_cents",
+      "currency",
+      "status",
+      "created_at",
+      "paid_at"
+     ],
+     "title": "OrderOut",
+     "type": "object"
+    },
+    "ProductCreate": {
+     "description": "Новый товар от администратора. Цена в центах; название уникально.",
+     "properties": {
+      "category": {
+       "maxLength": 50,
+       "minLength": 1,
+       "title": "Category",
+       "type": "string"
+      },
+      "description": {
+       "default": "",
+       "maxLength": 2000,
+       "title": "Description",
+       "type": "string"
+      },
+      "featured": {
+       "default": false,
+       "title": "Featured",
+       "type": "boolean"
+      },
+      "hue": {
+       "default": 160,
+       "maximum": 360.0,
+       "minimum": 0.0,
+       "title": "Hue",
+       "type": "integer"
+      },
+      "icon": {
+       "default": "gift",
+       "pattern": "^[a-z]{1,30}$",
+       "title": "Icon",
+       "type": "string"
+      },
+      "name": {
+       "maxLength": 200,
+       "minLength": 1,
+       "title": "Name",
+       "type": "string"
+      },
+      "price_cents": {
+       "maximum": 10000000.0,
+       "minimum": 1.0,
+       "title": "Price Cents",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "name",
+      "price_cents",
+      "category"
+     ],
+     "title": "ProductCreate",
+     "type": "object"
+    },
+    "ProductOut": {
+     "properties": {
+      "category": {
+       "default": "Прочее",
+       "title": "Category",
+       "type": "string"
+      },
+      "currency": {
+       "default": "",
+       "title": "Currency",
+       "type": "string"
+      },
+      "description": {
+       "title": "Description",
+       "type": "string"
+      },
+      "featured": {
+       "default": false,
+       "title": "Featured",
+       "type": "boolean"
+      },
+      "hue": {
+       "default": 160,
+       "title": "Hue",
+       "type": "integer"
+      },
+      "icon": {
+       "default": "gift",
+       "title": "Icon",
+       "type": "string"
+      },
+      "id": {
+       "title": "Id",
+       "type": "integer"
+      },
+      "name": {
+       "title": "Name",
+       "type": "string"
+      },
+      "price_cents": {
+       "title": "Price Cents",
+       "type": "integer"
+      },
+      "sku": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sku"
+      },
+      "specs": {
+       "default": [],
+       "items": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "title": "Specs",
+       "type": "array"
+      }
+     },
+     "required": [
+      "id",
+      "name",
+      "description",
+      "price_cents"
+     ],
+     "title": "ProductOut",
+     "type": "object"
+    },
+    "ProductPage": {
+     "description": "Одна страница каталога.",
+     "properties": {
+      "items": {
+       "items": {
+        "$ref": "#/components/schemas/ProductOut"
+       },
+       "title": "Items",
+       "type": "array"
+      },
+      "page": {
+       "title": "Page",
+       "type": "integer"
+      },
+      "pages": {
+       "title": "Pages",
+       "type": "integer"
+      },
+      "total": {
+       "title": "Total",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "items",
+      "total",
+      "page",
+      "pages"
+     ],
+     "title": "ProductPage",
+     "type": "object"
+    },
+    "ProductUpdate": {
+     "description": "Правка товара: меняется только то, что прислано (остальное остаётся как было).",
+     "properties": {
+      "category": {
+       "anyOf": [
+        {
+         "maxLength": 50,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Category"
+      },
+      "description": {
+       "anyOf": [
+        {
+         "maxLength": 2000,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Description"
+      },
+      "featured": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Featured"
+      },
+      "hue": {
+       "anyOf": [
+        {
+         "maximum": 360.0,
+         "minimum": 0.0,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Hue"
+      },
+      "icon": {
+       "anyOf": [
+        {
+         "pattern": "^[a-z]{1,30}$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Icon"
+      },
+      "is_active": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Is Active"
+      },
+      "name": {
+       "anyOf": [
+        {
+         "maxLength": 200,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Name"
+      },
+      "price_cents": {
+       "anyOf": [
+        {
+         "maximum": 10000000.0,
+         "minimum": 1.0,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Price Cents"
+      }
+     },
+     "title": "ProductUpdate",
+     "type": "object"
+    },
+    "RegisterIn": {
+     "properties": {
+      "email": {
+       "format": "email",
+       "title": "Email",
+       "type": "string"
+      },
+      "name": {
+       "maxLength": 100,
+       "minLength": 1,
+       "title": "Name",
+       "type": "string"
+      },
+      "password": {
+       "maxLength": 128,
+       "minLength": 10,
+       "title": "Password",
+       "type": "string"
+      }
+     },
+     "required": [
+      "email",
+      "name",
+      "password"
+     ],
+     "title": "RegisterIn",
+     "type": "object"
+    },
+    "UserOut": {
+     "properties": {
+      "email": {
+       "title": "Email",
+       "type": "string"
+      },
+      "id": {
+       "title": "Id",
+       "type": "integer"
+      },
+      "is_admin": {
+       "default": false,
+       "title": "Is Admin",
+       "type": "boolean"
+      },
+      "name": {
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "email",
+      "name"
+     ],
+     "title": "UserOut",
+     "type": "object"
+    },
+    "ValidationError": {
+     "properties": {
+      "ctx": {
+       "title": "Context",
+       "type": "object"
+      },
+      "input": {
+       "title": "Input"
+      },
+      "loc": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "integer"
+         }
+        ]
+       },
+       "title": "Location",
+       "type": "array"
+      },
+      "msg": {
+       "title": "Message",
+       "type": "string"
+      },
+      "type": {
+       "title": "Error Type",
+       "type": "string"
+      }
+     },
+     "required": [
+      "loc",
+      "msg",
+      "type"
+     ],
+     "title": "ValidationError",
+     "type": "object"
+    },
+    "WholesaleAdminOut": {
+     "properties": {
+      "attempts": {
+       "title": "Attempts",
+       "type": "integer"
+      },
+      "email": {
+       "title": "Email",
+       "type": "string"
+      },
+      "id": {
+       "title": "Id",
+       "type": "integer"
+      },
+      "last_error": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Last Error"
+      },
+      "number": {
+       "title": "Number",
+       "type": "string"
+      },
+      "odoo_activity_id": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Odoo Activity Id"
+      },
+      "odoo_lead_id": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Odoo Lead Id"
+      },
+      "odoo_order_id": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Odoo Order Id"
+      },
+      "odoo_partner_id": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Odoo Partner Id"
+      },
+      "status": {
+       "title": "Status",
+       "type": "string"
+      },
+      "total_cents": {
+       "title": "Total Cents",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "id",
+      "number",
+      "status",
+      "attempts",
+      "last_error",
+      "email",
+      "total_cents",
+      "odoo_partner_id",
+      "odoo_lead_id",
+      "odoo_order_id",
+      "odoo_activity_id"
+     ],
+     "title": "WholesaleAdminOut",
+     "type": "object"
+    },
+    "WholesaleConfigOut": {
+     "properties": {
+      "max_line_quantity": {
+       "title": "Max Line Quantity",
+       "type": "integer"
+      },
+      "max_lines": {
+       "title": "Max Lines",
+       "type": "integer"
+      },
+      "min_total_quantity": {
+       "title": "Min Total Quantity",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "min_total_quantity",
+      "max_line_quantity",
+      "max_lines"
+     ],
+     "title": "WholesaleConfigOut",
+     "type": "object"
+    },
+    "WholesaleCreate": {
+     "properties": {
+      "comment": {
+       "default": "",
+       "maxLength": 2000,
+       "title": "Comment",
+       "type": "string"
+      },
+      "company": {
+       "default": "",
+       "maxLength": 150,
+       "title": "Company",
+       "type": "string"
+      },
+      "consent": {
+       "title": "Consent",
+       "type": "boolean"
+      },
+      "email": {
+       "format": "email",
+       "title": "Email",
+       "type": "string"
+      },
+      "idempotency_key": {
+       "maxLength": 64,
+       "minLength": 16,
+       "pattern": "^[A-Za-z0-9_-]+$",
+       "title": "Idempotency Key",
+       "type": "string"
+      },
+      "items": {
+       "items": {
+        "$ref": "#/components/schemas/WholesaleItemIn"
+       },
+       "maxItems": 50,
+       "minItems": 1,
+       "title": "Items",
+       "type": "array"
+      },
+      "name": {
+       "maxLength": 100,
+       "title": "Name",
+       "type": "string"
+      },
+      "phone": {
+       "maxLength": 30,
+       "title": "Phone",
+       "type": "string"
+      },
+      "website": {
+       "default": "",
+       "maxLength": 200,
+       "title": "Website",
+       "type": "string"
+      }
+     },
+     "required": [
+      "idempotency_key",
+      "name",
+      "email",
+      "phone",
+      "consent",
+      "items"
+     ],
+     "title": "WholesaleCreate",
+     "type": "object"
+    },
+    "WholesaleItemIn": {
+     "properties": {
+      "product_id": {
+       "minimum": 1.0,
+       "title": "Product Id",
+       "type": "integer"
+      },
+      "quantity": {
+       "maximum": 10000.0,
+       "minimum": 1.0,
+       "title": "Quantity",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "product_id",
+      "quantity"
+     ],
+     "title": "WholesaleItemIn",
+     "type": "object"
+    },
+    "WholesaleOut": {
+     "properties": {
+      "duplicate": {
+       "default": false,
+       "title": "Duplicate",
+       "type": "boolean"
+      },
+      "id": {
+       "title": "Id",
+       "type": "integer"
+      },
+      "number": {
+       "title": "Number",
+       "type": "string"
+      },
+      "status": {
+       "title": "Status",
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "number",
+      "status"
+     ],
+     "title": "WholesaleOut",
+     "type": "object"
+    }
+   }
+  },
+  "info": {
+   "title": "Stripe practice shop",
+   "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+   "/api/admin/categories": {
+    "get": {
+     "description": "Все категории, в том числе пустые (витрина пустые не показывает).",
+     "operationId": "admin_categories_api_admin_categories_get",
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "items": {
+           "$ref": "#/components/schemas/CategoryOut"
+          },
+          "title": "Response Admin Categories Api Admin Categories Get",
+          "type": "array"
+         }
+        }
+       },
+       "description": "Successful Response"
+      }
+     },
+     "summary": "Admin Categories",
+     "tags": [
+      "admin"
+     ]
+    },
+    "post": {
+     "operationId": "create_category_api_admin_categories_post",
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CategoryCreate"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "201": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/CategoryOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Create Category",
+     "tags": [
+      "admin"
+     ]
+    }
+   },
+   "/api/admin/products": {
+    "get": {
+     "description": "Все товары, в том числе скрытые (на витрине их нет, поэтому вернуть их можно только отсюда).",
+     "operationId": "admin_products_api_admin_products_get",
+     "parameters": [
+      {
+       "in": "query",
+       "name": "category",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "maxLength": 50,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Category"
+       }
+      },
+      {
+       "in": "query",
+       "name": "q",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "maxLength": 100,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Q"
+       }
+      },
+      {
+       "in": "query",
+       "name": "page",
+       "required": false,
+       "schema": {
+        "default": 1,
+        "maximum": 100000,
+        "minimum": 1,
+        "title": "Page",
+        "type": "integer"
+       }
+      },
+      {
+       "in": "query",
+       "name": "page_size",
+       "required": false,
+       "schema": {
+        "default": 50,
+        "maximum": 50,
+        "minimum": 1,
+        "title": "Page Size",
+        "type": "integer"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/AdminProductPage"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Admin Products",
+     "tags": [
+      "admin"
+     ]
+    },
+    "post": {
+     "description": "Добавляет товар в существующую категорию. Сразу виден на витрине.",
+     "operationId": "create_product_api_admin_products_post",
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProductCreate"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "201": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/ProductOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Create Product",
+     "tags": [
+      "admin"
+     ]
+    }
+   },
+   "/api/admin/products/{product_id}": {
+    "patch": {
+     "description": "Правит товар. Цены в уже оформленных заказах не меняются: позиция заказа хранит цену на момент покупки.",
+     "operationId": "update_product_api_admin_products__product_id__patch",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "product_id",
+       "required": true,
+       "schema": {
+        "title": "Product Id",
+        "type": "integer"
+       }
+      }
+     ],
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProductUpdate"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/AdminProductOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Update Product",
+     "tags": [
+      "admin"
+     ]
+    }
+   },
+   "/api/admin/products/{product_id}/description-draft": {
+    "post": {
+     "description": "Предлагает черновик описания. В базу ничего не пишет: человек проверяет текст и сохраняет сам.",
+     "operationId": "description_draft_api_admin_products__product_id__description_draft_post",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "product_id",
+       "required": true,
+       "schema": {
+        "title": "Product Id",
+        "type": "integer"
+       }
+      }
+     ],
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DraftRequest"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/DescriptionDraft"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Description Draft",
+     "tags": [
+      "admin"
+     ]
+    }
+   },
+   "/api/admin/wholesale": {
+    "get": {
+     "operationId": "admin_list_api_admin_wholesale_get",
+     "parameters": [
+      {
+       "in": "query",
+       "name": "status",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Status"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "items": {
+           "$ref": "#/components/schemas/WholesaleAdminOut"
+          },
+          "title": "Response Admin List Api Admin Wholesale Get",
+          "type": "array"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Admin List",
+     "tags": [
+      "wholesale"
+     ]
+    }
+   },
+   "/api/admin/wholesale/{request_id}/retry": {
+    "post": {
+     "description": "Повторить отправку failed-заявки. Уже созданные в Odoo записи не дублируются: шаги продолжаются с места сбоя.",
+     "operationId": "admin_retry_api_admin_wholesale__request_id__retry_post",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "request_id",
+       "required": true,
+       "schema": {
+        "title": "Request Id",
+        "type": "integer"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/WholesaleAdminOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Admin Retry",
+     "tags": [
+      "wholesale"
+     ]
+    }
+   },
+   "/api/auth/login": {
+    "post": {
+     "operationId": "login_api_auth_login_post",
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LoginIn"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/UserOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Login",
+     "tags": [
+      "auth"
+     ]
+    }
+   },
+   "/api/auth/logout": {
+    "post": {
+     "description": "Удаляет сессию на сервере, а не только cookie: украденный токен после выхода перестаёт работать.",
+     "operationId": "logout_api_auth_logout_post",
+     "responses": {
+      "204": {
+       "description": "Successful Response"
+      }
+     },
+     "summary": "Logout",
+     "tags": [
+      "auth"
+     ]
+    }
+   },
+   "/api/auth/me": {
+    "get": {
+     "operationId": "me_api_auth_me_get",
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/UserOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      }
+     },
+     "summary": "Me",
+     "tags": [
+      "auth"
+     ]
+    }
+   },
+   "/api/auth/register": {
+    "post": {
+     "operationId": "register_api_auth_register_post",
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RegisterIn"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "201": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/UserOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Register",
+     "tags": [
+      "auth"
+     ]
+    }
+   },
+   "/api/cart": {
+    "delete": {
+     "operationId": "clear_cart_api_cart_delete",
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/CartOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      }
+     },
+     "summary": "Clear Cart",
+     "tags": [
+      "cart"
+     ]
+    },
+    "get": {
+     "operationId": "get_cart_api_cart_get",
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/CartOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      }
+     },
+     "summary": "Get Cart",
+     "tags": [
+      "cart"
+     ]
+    }
+   },
+   "/api/cart/checkout": {
+    "post": {
+     "description": "Один заказ и одна оплата на все товары корзины. Корзина очищается, когда Stripe создал страницу оплаты:\nесли человек закроет её, заказ останется в «Моих заказах» со статусом «Ожидает оплаты».",
+     "operationId": "checkout_cart_api_cart_checkout_post",
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/CheckoutOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      }
+     },
+     "summary": "Checkout Cart",
+     "tags": [
+      "cart"
+     ]
+    }
+   },
+   "/api/cart/items": {
+    "post": {
+     "description": "Добавляет товар. Если он уже в корзине, количество складывается (не больше 10).",
+     "operationId": "add_item_api_cart_items_post",
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CartAdd"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/CartOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Add Item",
+     "tags": [
+      "cart"
+     ]
+    }
+   },
+   "/api/cart/items/{product_id}": {
+    "delete": {
+     "operationId": "remove_item_api_cart_items__product_id__delete",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "product_id",
+       "required": true,
+       "schema": {
+        "title": "Product Id",
+        "type": "integer"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/CartOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Remove Item",
+     "tags": [
+      "cart"
+     ]
+    },
+    "patch": {
+     "operationId": "set_quantity_api_cart_items__product_id__patch",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "product_id",
+       "required": true,
+       "schema": {
+        "title": "Product Id",
+        "type": "integer"
+       }
+      }
+     ],
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CartSet"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/CartOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Set Quantity",
+     "tags": [
+      "cart"
+     ]
+    }
+   },
+   "/api/categories": {
+    "get": {
+     "description": "Категории с числом товаров, описанием и слоганом: из них строятся вкладки и карточки разделов.",
+     "operationId": "list_categories_api_categories_get",
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "items": {
+           "$ref": "#/components/schemas/CategoryOut"
+          },
+          "title": "Response List Categories Api Categories Get",
+          "type": "array"
+         }
+        }
+       },
+       "description": "Successful Response"
+      }
+     },
+     "summary": "List Categories",
+     "tags": [
+      "products"
+     ]
+    }
+   },
+   "/api/chat": {
+    "post": {
+     "description": "Ответ целиком одним JSON (удобно для Swagger и скриптов). Браузер использует /stream.",
+     "operationId": "chat_api_chat_post",
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChatIn"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/ChatOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Chat",
+     "tags": [
+      "chat"
+     ]
+    }
+   },
+   "/api/chat/current": {
+    "get": {
+     "description": "Последний диалог пользователя: страница показывает его после перезагрузки.",
+     "operationId": "current_conversation_api_chat_current_get",
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/ChatHistoryOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      }
+     },
+     "summary": "Current Conversation",
+     "tags": [
+      "chat"
+     ]
+    }
+   },
+   "/api/chat/feedback": {
+    "post": {
+     "description": "Оценка ответа 👍/👎: сохраняется в LangSmith как feedback к трейсу.",
+     "operationId": "feedback_api_chat_feedback_post",
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FeedbackIn"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "204": {
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Feedback",
+     "tags": [
+      "chat"
+     ]
+    }
+   },
+   "/api/chat/stream": {
+    "post": {
+     "description": "То же, что POST /api/chat, но ответ приходит по частям (NDJSON: одна строка = одно событие).\n\nСобытия: text (кусок ответа), reset (стереть показанное: это было вступление к инструменту),\nstatus (запущен инструмент), done (итог: как ответ POST /api/chat), error (status и detail).\nОшибки до начала хода (401, 404, 409, 429) приходят обычным HTTP-статусом, как у /api/chat.",
+     "operationId": "chat_stream_api_chat_stream_post",
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChatIn"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {}
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Chat Stream",
+     "tags": [
+      "chat"
+     ]
+    }
+   },
+   "/api/checkout": {
+    "post": {
+     "description": "«Купить сразу»: один товар в обход корзины. Пользователь берётся из сессии, а не из тела запроса.",
+     "operationId": "checkout_api_checkout_post",
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CheckoutCreate"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/CheckoutOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Checkout",
+     "tags": [
+      "checkout"
+     ]
+    }
+   },
+   "/api/orders": {
+    "get": {
+     "operationId": "list_orders_api_orders_get",
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "items": {
+           "$ref": "#/components/schemas/OrderOut"
+          },
+          "title": "Response List Orders Api Orders Get",
+          "type": "array"
+         }
+        }
+       },
+       "description": "Successful Response"
+      }
+     },
+     "summary": "List Orders",
+     "tags": [
+      "orders"
+     ]
+    }
+   },
+   "/api/orders/by-session/{session_id}": {
+    "get": {
+     "operationId": "order_by_session_api_orders_by_session__session_id__get",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "session_id",
+       "required": true,
+       "schema": {
+        "title": "Session Id",
+        "type": "string"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/OrderOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Order By Session",
+     "tags": [
+      "orders"
+     ]
+    }
+   },
+   "/api/orders/{order_id}/pay": {
+    "post": {
+     "description": "Повторный переход к оплате заказа, оставшегося в статусе pending.",
+     "operationId": "pay_pending_order_api_orders__order_id__pay_post",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "order_id",
+       "required": true,
+       "schema": {
+        "title": "Order Id",
+        "type": "integer"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/CheckoutOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Pay Pending Order",
+     "tags": [
+      "checkout"
+     ]
+    }
+   },
+   "/api/products": {
+    "get": {
+     "operationId": "list_products_api_products_get",
+     "parameters": [
+      {
+       "description": "Только эта категория",
+       "in": "query",
+       "name": "category",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "maxLength": 50,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "description": "Только эта категория",
+        "title": "Category"
+       }
+      },
+      {
+       "description": "Поиск по названию и описанию",
+       "in": "query",
+       "name": "q",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "maxLength": 100,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "description": "Поиск по названию и описанию",
+        "title": "Q"
+       }
+      },
+      {
+       "in": "query",
+       "name": "sort",
+       "required": false,
+       "schema": {
+        "default": "popular",
+        "enum": [
+         "popular",
+         "price_asc",
+         "price_desc",
+         "name"
+        ],
+        "title": "Sort",
+        "type": "string"
+       }
+      },
+      {
+       "description": "Только «Выбор магазина»",
+       "in": "query",
+       "name": "featured",
+       "required": false,
+       "schema": {
+        "default": false,
+        "description": "Только «Выбор магазина»",
+        "title": "Featured",
+        "type": "boolean"
+       }
+      },
+      {
+       "in": "query",
+       "name": "page",
+       "required": false,
+       "schema": {
+        "default": 1,
+        "maximum": 100000,
+        "minimum": 1,
+        "title": "Page",
+        "type": "integer"
+       }
+      },
+      {
+       "in": "query",
+       "name": "page_size",
+       "required": false,
+       "schema": {
+        "default": 12,
+        "maximum": 50,
+        "minimum": 1,
+        "title": "Page Size",
+        "type": "integer"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/ProductPage"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "List Products",
+     "tags": [
+      "products"
+     ]
+    }
+   },
+   "/api/products/{product_id}": {
+    "get": {
+     "operationId": "get_product_api_products__product_id__get",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "product_id",
+       "required": true,
+       "schema": {
+        "title": "Product Id",
+        "type": "integer"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/ProductOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Get Product",
+     "tags": [
+      "products"
+     ]
+    }
+   },
+   "/api/stripe/webhook": {
+    "post": {
+     "operationId": "stripe_webhook_api_stripe_webhook_post",
+     "parameters": [
+      {
+       "in": "header",
+       "name": "stripe-signature",
+       "required": false,
+       "schema": {
+        "default": "",
+        "title": "Stripe-Signature",
+        "type": "string"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {}
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Stripe Webhook",
+     "tags": [
+      "webhooks"
+     ]
+    }
+   },
+   "/api/wholesale": {
+    "post": {
+     "operationId": "create_request_api_wholesale_post",
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WholesaleCreate"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/WholesaleOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Create Request",
+     "tags": [
+      "wholesale"
+     ]
+    }
+   },
+   "/api/wholesale/config": {
+    "get": {
+     "operationId": "wholesale_config_api_wholesale_config_get",
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/WholesaleConfigOut"
+         }
+        }
+       },
+       "description": "Successful Response"
+      }
+     },
+     "summary": "Wholesale Config",
+     "tags": [
+      "wholesale"
+     ]
+    }
+   }
+  }
+ },
+ "tables": {
+  "cart_item": [
+   "user_id:integer:NO",
+   "product_id:integer:NO",
+   "quantity:integer:NO",
+   "added_at:timestamp with time zone:NO"
+  ],
+  "category": [
+   "id:integer:NO",
+   "name:character varying:NO",
+   "slug:character varying:NO",
+   "tagline:character varying:NO",
+   "description:text:NO",
+   "icon:character varying:NO",
+   "sort_order:integer:NO"
+  ],
+  "chat_messages": [
+   "id:integer:NO",
+   "conversation_id:integer:NO",
+   "role:character varying:NO",
+   "content:jsonb:NO",
+   "run_id:uuid:YES",
+   "created_at:timestamp with time zone:NO"
+  ],
+  "conversations": [
+   "id:integer:NO",
+   "user_id:integer:NO",
+   "created_at:timestamp with time zone:NO"
+  ],
+  "llm_usage": [
+   "day:date:NO",
+   "user_id:integer:NO",
+   "units:bigint:NO",
+   "turns:integer:NO"
+  ],
+  "order_item": [
+   "id:integer:NO",
+   "order_id:integer:NO",
+   "product_id:integer:NO",
+   "quantity:integer:NO",
+   "unit_price_cents:integer:NO"
+  ],
+  "orders": [
+   "id:integer:NO",
+   "user_id:integer:NO",
+   "amount_cents:integer:NO",
+   "currency:character varying:NO",
+   "status:character varying:NO",
+   "stripe_session_id:character varying:YES",
+   "stripe_payment_intent_id:character varying:YES",
+   "created_at:timestamp with time zone:NO",
+   "paid_at:timestamp with time zone:YES"
+  ],
+  "product": [
+   "id:integer:NO",
+   "name:character varying:NO",
+   "description:text:NO",
+   "price_cents:integer:NO",
+   "category:character varying:NO",
+   "is_active:boolean:NO",
+   "featured:boolean:NO",
+   "icon:character varying:NO",
+   "hue:integer:NO",
+   "specs:jsonb:NO",
+   "sku:character varying:YES"
+  ],
+  "sessions": [
+   "id:integer:NO",
+   "user_id:integer:NO",
+   "token_hash:character:NO",
+   "created_at:timestamp with time zone:NO",
+   "expires_at:timestamp with time zone:NO"
+  ],
+  "users": [
+   "id:integer:NO",
+   "email:character varying:NO",
+   "name:character varying:NO",
+   "created_at:timestamp with time zone:NO",
+   "password_hash:text:YES",
+   "is_admin:boolean:NO"
+  ],
+  "wholesale_request": [
+   "id:integer:NO",
+   "idempotency_key:character varying:NO",
+   "fingerprint:character varying:NO",
+   "user_id:integer:YES",
+   "name:character varying:NO",
+   "company:character varying:NO",
+   "email:character varying:NO",
+   "phone:character varying:NO",
+   "comment:text:NO",
+   "consent_at:timestamp with time zone:NO",
+   "total_quantity:integer:NO",
+   "total_cents:bigint:NO",
+   "currency:character varying:NO",
+   "status:character varying:NO",
+   "attempts:integer:NO",
+   "next_attempt_at:timestamp with time zone:NO",
+   "claimed_at:timestamp with time zone:YES",
+   "last_error:text:YES",
+   "odoo_partner_id:integer:YES",
+   "odoo_lead_id:integer:YES",
+   "odoo_order_id:integer:YES",
+   "odoo_activity_id:integer:YES",
+   "created_at:timestamp with time zone:NO",
+   "updated_at:timestamp with time zone:NO",
+   "done_at:timestamp with time zone:YES"
+  ],
+  "wholesale_request_item": [
+   "id:integer:NO",
+   "request_id:integer:NO",
+   "product_id:integer:NO",
+   "sku:character varying:YES",
+   "name:character varying:NO",
+   "quantity:integer:NO",
+   "unit_price_cents:integer:NO",
+   "odoo_product_id:integer:YES"
+  ]
+ }
+}

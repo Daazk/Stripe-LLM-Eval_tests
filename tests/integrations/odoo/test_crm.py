@@ -9,7 +9,7 @@ from app.core.config import settings
 from app.core.database import engine
 from app.main import app
 from app.services import odoo
-from tests.fake_odoo import FakeOdoo
+from tests.fakes.odoo import FakeOdoo
 
 
 def use_fake(monkeypatch) -> FakeOdoo:
