@@ -24,8 +24,8 @@ from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.models import Order
 from app.services import chat as chat_service
-from app.services.llm import make_client
-from app.services.chat_tools import ToolContext
+from app.llm.client import make_client
+from app.llm.tools import ToolContext
 from evals.evaluators import check, judge_behavior
 from evals.fixtures import eval_users
 from evals.upload import DATASET_NAME

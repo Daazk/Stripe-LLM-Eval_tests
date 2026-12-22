@@ -9,8 +9,8 @@ from sqlalchemy import select
 from app.core.database import AsyncSessionLocal
 from app.models import User
 from app.services import chat as chat_service
-from app.services.chat_tools import ToolContext
-from app.services.llm import make_client
+from app.llm.tools import ToolContext
+from app.llm.client import make_client
 
 LINES = []
 class H(logging.Handler):

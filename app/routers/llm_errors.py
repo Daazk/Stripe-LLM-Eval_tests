@@ -6,7 +6,7 @@ from contextlib import contextmanager
 import anthropic
 from fastapi import HTTPException
 
-from app.services.llm import LLMBadOutput, LLMNotConfigured, LLMRefused, LLMTimeout
+from app.llm.client import LLMBadOutput, LLMNotConfigured, LLMRefused, LLMTimeout
 
 log = logging.getLogger("uvicorn.error")
 

@@ -13,7 +13,7 @@ import anthropic
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
-from app.services.llm import get_sync_client
+from app.llm.client import get_sync_client
 from app.services.output_guard import allowed_prices, prices_in
 
 # Проверка цен общая с рантайм-защитой ответа (app/services/output_guard.py): оценка и боевой код

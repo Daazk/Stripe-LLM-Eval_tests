@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models import Order, Product
-from app.services import tracing
+from app.llm import tracing
 
 
 # Описание товара доходит до модели как есть, а текст там может писать кто угодно (в том числе LLM по подсказке

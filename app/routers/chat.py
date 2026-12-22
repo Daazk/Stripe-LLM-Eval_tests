@@ -23,8 +23,8 @@ from app.schemas import ChatHistoryOut, ChatIn, ChatOut, FeedbackIn, HistoryMess
 from app.services.budget import BudgetExceeded, check_budget, record_usage
 from app.services import chat_state
 from app.services.chat import PROMPT_VERSION, run_turn
-from app.services.chat_tools import ToolContext
-from app.services.tracing import scrub
+from app.llm.tools import ToolContext
+from app.llm.tracing import scrub
 
 log = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api/chat", tags=["chat"])

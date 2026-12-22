@@ -16,7 +16,7 @@ from langsmith.wrappers import wrap_anthropic
 from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import settings
-from app.services import tracing
+from app.llm import tracing
 
 log = logging.getLogger("uvicorn.error")
 

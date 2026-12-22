@@ -18,10 +18,10 @@ from langsmith import traceable
 from langsmith.run_helpers import get_current_run_tree
 
 from app.core.config import settings
-from app.services import tracing
+from app.llm import tracing
 from app.services.budget import units
-from app.services.chat_tools import TOOLS, ToolContext, execute_tool
-from app.services.llm import LLMBadOutput, LLMRefused, LLMTimeout, get_client
+from app.llm.tools import TOOLS, ToolContext, execute_tool
+from app.llm.client import LLMBadOutput, LLMRefused, LLMTimeout, get_client
 from app.services.output_guard import allowed_prices, strip_foreign_links, ungrounded_prices
 
 log = logging.getLogger("uvicorn.error")
