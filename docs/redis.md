@@ -70,7 +70,7 @@ Redis решает это тем, что **все копии приложени�
 4. **Код:**
    - [app/core/redis_state.py](../app/core/redis_state.py): подключение и защита от сбоев;
    - [app/services/ratelimit.py](../app/services/ratelimit.py): лимитер теперь хранит счётчики в Redis (а не в памяти);
-   - [app/services/chat_state.py](../app/services/chat_state.py): метка «ход идёт» и готовые ответы;
+   - [app/chat/state.py](../app/chat/state.py): метка «ход идёт» и готовые ответы;
    - `GET /healthz` теперь показывает состояние: `{"status":"ok","redis":"ok"}`.
 
 Пароль Redis лежит только в `.env` (в git не попадает). Чтобы добавить его в старый `.env`: `printf '\nREDIS_PASSWORD=%s\n' "$(openssl rand -hex 16)" >> .env`, затем `docker compose up -d`.

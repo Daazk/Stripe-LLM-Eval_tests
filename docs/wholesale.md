@@ -14,10 +14,10 @@ Celery beat (каждые 30 с): requeue_stuck -> ставит в очеред�
 
 | Файл | Что делает |
 |---|---|
-| `app/routers/wholesale.py` | эндпоинт, лимиты, защита от дублей; админские `GET /api/admin/wholesale`, `POST /api/admin/wholesale/{id}/retry` (Swagger) |
+| `app/api/wholesale.py` | эндпоинт, лимиты, защита от дублей; админские `GET /api/admin/wholesale`, `POST /api/admin/wholesale/{id}/retry` (Swagger) |
 | `app/services/wholesale.py` | захват заявки, повторы, пауза с jitter, финальные статусы |
-| `app/services/odoo_wholesale.py` | шаги в Odoo и деление ошибок на временные/постоянные; `python -m app.services.odoo_wholesale` создаёт в Odoo все товары каталога |
-| `app/worker/` | настройки Celery и две задачи |
+| `app/integrations/odoo/wholesale.py` | шаги в Odoo и деление ошибок на временные/постоянные; `python -m app.integrations.odoo.wholesale` создаёт в Odoo все товары каталога |
+| `app/tasks/` | настройки Celery и две задачи |
 | `alembic/versions/0005_wholesale.py` | `product.sku`, таблицы `wholesale_request`, `wholesale_request_item` |
 | `static/js/wholesale.js` | форма |
 
@@ -48,7 +48,7 @@ Celery beat (каждые 30 с): requeue_stuck -> ставит в очеред�
 ## Что настроить в Odoo вручную
 
 1. Модули `sale_management` и `sale_crm` (они поставлены на текущей базе; для новой базы добавлены в `odoo-init`).
-2. `docker compose exec api python -m app.services.odoo_setup`: создаёт тег «Опт».
+2. `docker compose exec api python -m app.integrations.odoo.setup`: создаёт тег «Опт».
 3. **Налоги:** у товаров Odoo ставит налог продаж по умолчанию (в тестовой базе итог предложения оказался на 15% выше суммы заявки). Цены в заявке без налога. Решите, нужен ли налог, и настройте налоги по умолчанию в Бухгалтерии/Продажах.
 4. Менеджер активности: сейчас это пользователь, под которым магазин ходит в Odoo (admin). Назначьте ответственных правилами CRM или командой продаж.
 5. Валюта компании должна совпадать с `CURRENCY` магазина (в тестовой базе обе USD).
@@ -70,7 +70,7 @@ docker stop ws-test-pg
 ```bash
 docker compose up -d --build                 # поднимет redis-broker, worker, beat; migrate применит 0005
 docker compose logs -f worker beat
-docker compose exec api python -m app.services.odoo_wholesale   # (необязательно) заранее создать товары в Odoo
+docker compose exec api python -m app.integrations.odoo.wholesale   # (необязательно) заранее создать товары в Odoo
 ```
 
 Beat должен быть **ровно один**. Worker можно масштабировать: `docker compose up -d --scale worker=3`.

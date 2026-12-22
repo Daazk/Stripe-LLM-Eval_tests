@@ -14,7 +14,7 @@
 
 ```bash
 docker compose up -d                                  # поднять всё, включая Odoo
-docker compose exec api python -m app.services.odoo_setup   # стадии и теги (повторно безопасно)
+docker compose exec api python -m app.integrations.odoo.setup   # стадии и теги (повторно безопасно)
 docker compose logs -f odoo                           # логи Odoo
 docker compose restart odoo                           # перезапуск
 ```
@@ -30,11 +30,11 @@ docker compose up -d odoo
 | Файл | Назначение |
 |---|---|
 | `docker-compose.yml` | сервисы `odoo-db`, `odoo-init`, `odoo` и тома `odoo-pgdata`, `odoo-data` |
-| `app/services/odoo.py` | клиент XML-RPC и функции `sync_registration`, `sync_paid_order` |
-| `app/services/odoo_setup.py` | стадии и теги воронки |
-| `app/routers/auth.py` | при регистрации ставит синхронизацию в фон |
-| `app/routers/webhooks.py` | при оплате заказа ставит синхронизацию в фон |
-| `app/services/payments.py` | `apply_checkout_event` возвращает заказ, ставший оплаченным |
+| `app/integrations/odoo/crm.py` | клиент XML-RPC и функции `sync_registration`, `sync_paid_order` |
+| `app/integrations/odoo/setup.py` | стадии и теги воронки |
+| `app/api/auth.py` | при регистрации ставит синхронизацию в фон |
+| `app/api/webhooks.py` | при оплате заказа ставит синхронизацию в фон |
+| `app/integrations/stripe/events.py` | `apply_checkout_event` возвращает заказ, ставший оплаченным |
 
 ### Сервисы compose
 - **odoo-db** — отдельный Postgres только для Odoo (пользователь `odoo`). Порт наружу не открыт.
@@ -111,7 +111,7 @@ docker compose up -d odoo
 docker compose exec api python
 ```
 ```python
-from app.services.odoo import _client
+from app.integrations.odoo.crm import _client
 o = _client()
 
 # найти сделки
