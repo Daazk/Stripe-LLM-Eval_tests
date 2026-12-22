@@ -73,13 +73,10 @@ def _partner_id(o: _Odoo, email: str, name: str) -> int:
 
 @_safe
 def sync_registration(email: str, name: str) -> None:
-    """Новый пользователь: контакт + лид «Регистрация» на стадии New."""
+    """Новый пользователь: только контакт (res.partner). Карточка CRM при регистрации НЕ создаётся."""
     o = _client()
-    partner = _partner_id(o, email, name)
-    title = f"Регистрация: {name} <{email}>"
-    if not o.call("crm.lead", "search", [["name", "=", title]], limit=1):
-        o.call("crm.lead", "create", {"name": title, "partner_id": partner, "type": "opportunity"})
-    log.info("Odoo: регистрация %s синхронизирована", email)
+    _partner_id(o, email, name)
+    log.info("Odoo: контакт %s синхронизирован", email)
 
 
 @_safe

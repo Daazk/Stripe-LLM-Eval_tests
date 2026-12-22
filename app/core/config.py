@@ -32,15 +32,23 @@ class Settings(BaseSettings):
     # --- Оптовые заявки (docs/wholesale.md) ---
     # Брокер Celery. Пусто = задачи не ставятся в очередь: заявки остаются pending до запуска worker/beat
     celery_broker_url: str = ""
-    wholesale_min_total_quantity: int = 20  # минимальный объём заявки в штуках (сумма по всем строкам)
+    wholesale_min_total_quantity: int = (
+        10  # минимальный объём заявки в штуках (сумма по всем строкам)
+    )
     wholesale_max_line_quantity: int = 10_000  # потолок количества в одной строке
     wholesale_max_lines: int = 50  # разных товаров в одной заявке
-    wholesale_requests_per_hour_per_ip: int = 5  # заявок в час с одного IP
-    wholesale_dedupe_minutes: int = 10  # одинаковая заявка (email + состав) в этом окне считается повтором
+    wholesale_requests_per_hour_per_ip: int = 10  # заявок в час с одного IP
+    wholesale_dedupe_minutes: int = (
+        10  # одинаковая заявка (email + состав) в этом окне считается повтором
+    )
     wholesale_max_attempts: int = 10  # попыток отправки в Odoo, потом статус failed
-    wholesale_backoff_base_seconds: int = 15  # пауза перед повтором: base * 2^(попытка-1), с jitter
+    wholesale_backoff_base_seconds: int = (
+        15  # пауза перед повтором: base * 2^(попытка-1), с jitter
+    )
     wholesale_backoff_cap_seconds: int = 900  # потолок паузы (15 минут)
-    wholesale_lease_seconds: int = 300  # сколько заявка «принадлежит» одному воркеру, потом её можно перехватить
+    wholesale_lease_seconds: int = (
+        300  # сколько заявка «принадлежит» одному воркеру, потом её можно перехватить
+    )
     wholesale_sweep_seconds: int = 30  # как часто beat ищет зависшие заявки
     # Нет товара с таким артикулом в Odoo: создать его из каталога магазина (False: ошибка данных, failed)
     wholesale_autocreate_products: bool = True
@@ -63,9 +71,15 @@ class Settings(BaseSettings):
 
     # --- Чат-ассистент ---
     chat_requests_per_hour: int = 60  # сообщений в час на пользователя
-    chat_max_messages: int = 60  # записей в одном диалоге (с учётом вызовов инструментов)
-    chat_retention_days: int = 30  # диалоги без новых сообщений дольше этого срока удаляются
-    chat_max_steps: int = 6  # сколько раз за один ответ модель может вызвать инструменты
+    chat_max_messages: int = (
+        60  # записей в одном диалоге (с учётом вызовов инструментов)
+    )
+    chat_retention_days: int = (
+        30  # диалоги без новых сообщений дольше этого срока удаляются
+    )
+    chat_max_steps: int = (
+        6  # сколько раз за один ответ модель может вызвать инструменты
+    )
     # Выключатель: CHAT_ENABLED=false отвечает на сообщения чата 503, остальной магазин работает
     # Адрес Redis (redis://:пароль@хост:6379/0). Пусто = Redis не используется, состояние хранится в памяти процесса
     redis_url: str = ""
