@@ -69,7 +69,7 @@ Redis решает это тем, что **все копии приложени�
 3. **Библиотека.** `redis==8.2.0` в `requirements.txt`.
 4. **Код:**
    - [app/core/redis_state.py](../app/core/redis_state.py): подключение и защита от сбоев;
-   - [app/core/ratelimit.py](../app/core/ratelimit.py): лимитер теперь хранит счётчики в Redis (а не в памяти);
+   - [app/services/ratelimit.py](../app/services/ratelimit.py): лимитер теперь хранит счётчики в Redis (а не в памяти);
    - [app/services/chat_state.py](../app/services/chat_state.py): метка «ход идёт» и готовые ответы;
    - `GET /healthz` теперь показывает состояние: `{"status":"ok","redis":"ok"}`.
 

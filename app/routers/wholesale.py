@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_optional_user, require_admin
-from app.core.ratelimit import SlidingWindowLimiter
+from app.services.ratelimit import SlidingWindowLimiter
 from app.models import Product, User
 from app.models.wholesale import FAILED, WholesaleRequest, WholesaleRequestItem
 from app.schemas.wholesale import WholesaleAdminOut, WholesaleConfigOut, WholesaleCreate, WholesaleOut

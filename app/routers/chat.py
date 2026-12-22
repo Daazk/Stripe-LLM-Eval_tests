@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, get_async_db
 from app.core.deps import get_current_user_async
-from app.core.ratelimit import SlidingWindowLimiter
+from app.services.ratelimit import SlidingWindowLimiter
 from app.models import ChatMessage, Conversation, User
 from app.routers.llm_errors import llm_http_errors
 from app.schemas import ChatHistoryOut, ChatIn, ChatOut, FeedbackIn, HistoryMessage

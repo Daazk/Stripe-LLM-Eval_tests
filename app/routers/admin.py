@@ -17,7 +17,7 @@ from app.core.deps import require_admin, require_admin_async
 from app.routers.llm_errors import llm_http_errors
 from app.llm.client import PROMPT_VERSION, DescriptionDraft, generate_description
 from app.models import Category, Product, User
-from app.core.ratelimit import SlidingWindowLimiter
+from app.services.ratelimit import SlidingWindowLimiter
 from app.schemas import AdminProductOut, AdminProductPage, ProductUpdate, CategoryCreate, CategoryOut, ProductCreate, ProductOut
 
 log = logging.getLogger("uvicorn.error")

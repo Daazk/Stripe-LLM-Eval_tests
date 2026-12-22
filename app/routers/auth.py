@@ -14,7 +14,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models import User, UserSession
 from app.integrations.odoo import crm
-from app.core.ratelimit import SlidingWindowLimiter
+from app.services.ratelimit import SlidingWindowLimiter
 from app.schemas import UserOut
 from app.core.security import (
     hash_password,
