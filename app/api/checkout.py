@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.api.deps import get_current_user
 from app.models import Order, OrderItem, Product, User
 from app.schemas import CheckoutCreate, CheckoutOut
 from app.integrations.stripe.events import apply_checkout_event

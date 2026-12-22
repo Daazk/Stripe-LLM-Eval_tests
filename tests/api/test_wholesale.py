@@ -19,7 +19,7 @@ client = TestClient(app)
 def queued(monkeypatch):
     """Подменяет постановку в очередь и запоминает id."""
     calls = []
-    monkeypatch.setattr("app.routers.wholesale.enqueue", lambda rid: calls.append(rid))
+    monkeypatch.setattr("app.api.wholesale.enqueue", lambda rid: calls.append(rid))
     return calls
 
 
@@ -184,7 +184,7 @@ def test_config_endpoint():
 
 
 def test_admin_retry_only_for_failed(queued):
-    from app.core.deps import require_admin
+    from app.api.deps import require_admin
 
     app.dependency_overrides[require_admin] = lambda: object()
     try:

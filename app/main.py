@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.core import redis_state
 from app.core.config import BASE_DIR, settings
-from app.routers import admin, auth, cart, chat, checkout, orders, products, webhooks, wholesale
+from app.api import admin, auth, cart, chat, checkout, orders, products, webhooks, wholesale
 from app.services.retention import run_cleanup
 
 STATIC_DIR = BASE_DIR / "static"

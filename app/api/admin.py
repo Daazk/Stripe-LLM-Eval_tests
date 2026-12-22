@@ -13,8 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_async_db, get_db
-from app.core.deps import require_admin, require_admin_async
-from app.routers.llm_errors import llm_http_errors
+from app.api.deps import require_admin, require_admin_async
+from app.api.llm_errors import llm_http_errors
 from app.llm.client import PROMPT_VERSION, DescriptionDraft, generate_description
 from app.models import Category, Product, User
 from app.services.ratelimit import SlidingWindowLimiter

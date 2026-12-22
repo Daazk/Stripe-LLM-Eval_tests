@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.api.deps import get_current_user
 from app.models import User, UserSession
 from app.integrations.odoo import crm
 from app.services.ratelimit import SlidingWindowLimiter

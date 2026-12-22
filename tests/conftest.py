@@ -37,7 +37,7 @@ def clean(schema):
     from sqlalchemy import text
 
     from app.core.database import engine
-    from app.routers.wholesale import by_ip
+    from app.api.wholesale import by_ip
 
     with engine.begin() as c:
         # users каскадом очищает заказы, корзины, сессии и диалоги; каталог (product) остаётся

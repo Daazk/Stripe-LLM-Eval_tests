@@ -113,7 +113,7 @@ def _user_message(name: str, current: str, hints: str) -> str:
 async def generate_description(name: str, current: str, hints: str) -> DescriptionDraft:
     """Один вызов модели со структурированным ответом.
 
-    Метаданные (user_id, product_id) передаёт вызывающий код через langsmith_extra, см. routers/admin.py.
+    Метаданные (user_id, product_id) передаёт вызывающий код через langsmith_extra, см. api/admin.py.
     """
     client = get_client()
     response = await client.messages.create(
