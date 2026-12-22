@@ -13,7 +13,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models import User, UserSession
-from app.services import odoo
+from app.integrations.odoo import crm
 from app.core.ratelimit import SlidingWindowLimiter
 from app.schemas import UserOut
 from app.core.security import (
@@ -101,7 +101,7 @@ def register(
         raise HTTPException(409, "Этот email уже зарегистрирован")
 
     _start_session(db, user, response)
-    background.add_task(odoo.sync_registration, user.email, user.name)
+    background.add_task(crm.sync_registration, user.email, user.name)
     return user
 
 

@@ -47,7 +47,7 @@ def order_id():
 @pytest.fixture
 def odoo_sync(monkeypatch):
     mock = MagicMock()
-    monkeypatch.setattr("app.routers.webhooks.odoo.sync_paid_order", mock)
+    monkeypatch.setattr("app.routers.webhooks.crm.sync_paid_order", mock)
     return mock
 
 

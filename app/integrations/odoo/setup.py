@@ -1,9 +1,9 @@
 """Первичная настройка CRM в Odoo: русские стадии и теги. Безопасно запускать повторно.
 
-    docker compose exec api python -m app.services.odoo_setup
+    docker compose exec api python -m app.integrations.odoo.setup
 """
 
-from app.services.odoo import _client
+from app.integrations.odoo.crm import _client
 
 STAGES = {1: "Новый", 2: "Квалифицирован", 3: "Предложение", 4: "Выигран"}
 TAGS = ["Сайт", "Чат", "Регистрация", "Заказ", "Крупный заказ", "Опт"]

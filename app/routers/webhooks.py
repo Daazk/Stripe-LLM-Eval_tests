@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.services import odoo
+from app.integrations.odoo import crm
 from app.integrations.stripe.events import apply_checkout_event
 
 log = logging.getLogger("uvicorn.error")
@@ -51,7 +51,7 @@ def stripe_webhook(
         if paid:
             # После ответа Stripe: медленная или упавшая Odoo не заставит Stripe повторять доставку
             background.add_task(
-                odoo.sync_paid_order, paid.id, paid.user.email, paid.user.name, paid.amount_cents,
+                crm.sync_paid_order, paid.id, paid.user.email, paid.user.name, paid.amount_cents,
                 [f"{i.product_name} × {i.quantity}" for i in paid.items],
             )
 

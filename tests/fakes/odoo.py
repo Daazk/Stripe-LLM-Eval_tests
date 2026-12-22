@@ -2,7 +2,7 @@
 
 import itertools
 
-from app.services.odoo_wholesale import OdooClient, TransientError
+from app.integrations.odoo.client import OdooClient, TransientError
 
 
 class FakeOdoo(OdooClient):
@@ -50,6 +50,10 @@ class FakeOdoo(OdooClient):
             hits = [r for r in table.values() if self._match(r, args[0])]
             hits = hits[: kw.get("limit") or None]
             return [r["id"] for r in hits] if method == "search" else [{"id": r["id"], "active": r.get("active", True)} for r in hits]
+        if method == "action_set_won":
+            for rid in args[0]:
+                table[rid]["won"] = True
+            return True
         if method == "create":
             rid = next(self.ids)
             table[rid] = {"id": rid, **args[0]}

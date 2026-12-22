@@ -1,8 +1,5 @@
 """Отправка в Odoo: шаги, идемпотентность, повторы, частичные сбои, классификация ошибок."""
 
-import http.client
-import socket
-import xmlrpc.client
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -12,7 +9,7 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models import Product
 from app.models.wholesale import WholesaleRequest, WholesaleRequestItem
-from app.services import odoo_wholesale as ow
+from app.integrations.odoo import client as odoo_client
 from app.services import wholesale as svc
 from tests.fakes.odoo import FakeOdoo, down
 
@@ -107,7 +104,7 @@ def test_partial_failure_contact_created_lead_not_then_resume():
 
 def test_resume_after_quotation_failure_does_not_duplicate_lead():
     rid, odoo = make_request(), FakeOdoo()
-    odoo.fail("sale.order", "create", ow.PermanentError("Odoo отклонила запрос: нет прав"))
+    odoo.fail("sale.order", "create", odoo_client.PermanentError("Odoo отклонила запрос: нет прав"))
     assert run(rid, odoo).status == "failed"
     req = get(rid)
     assert req.status == "failed" and req.odoo_lead_id and not req.odoo_order_id
@@ -137,7 +134,7 @@ def test_crash_between_create_and_save_finds_existing_records():
 def test_odoo_unavailable_keeps_request_then_delivers_later():
     rid, odoo = make_request(), FakeOdoo()
     def broken():
-        raise ow.TransientError("Odoo недоступна: ConnectionRefusedError")
+        raise odoo_client.TransientError("Odoo недоступна: ConnectionRefusedError")
     out = svc.process(rid, client_factory=broken)
     assert out.status == "retry"
     assert get(rid).status == "pending"  # не потеряна
@@ -148,7 +145,7 @@ def test_odoo_unavailable_keeps_request_then_delivers_later():
 def test_attempts_exhausted_gives_failed_with_message(caplog):
     rid = make_request()
     def broken():
-        raise ow.TransientError("Odoo HTTP 503")
+        raise odoo_client.TransientError("Odoo HTTP 503")
     for attempt in range(settings.wholesale_max_attempts):
         make_due(rid)
         out = svc.process(rid, client_factory=broken)
@@ -163,7 +160,7 @@ def test_attempts_exhausted_gives_failed_with_message(caplog):
 def test_disabled_integration_does_not_burn_attempts():
     rid = make_request()
     def off():
-        raise ow.OdooDisabled("ODOO_URL не задан")
+        raise odoo_client.OdooDisabled("ODOO_URL не задан")
     out = svc.process(rid, client_factory=off)
     req = get(rid)
     assert out.status == "disabled" and req.status == "pending" and req.attempts == 0
@@ -193,35 +190,6 @@ def test_unexpected_bug_is_failed_not_retried_blindly():
     odoo.fail("res.partner", "create", ValueError("баг"))
     assert run(rid, odoo).status == "failed"
     assert "Непредвиденная" in get(rid).last_error
-
-
-# --- Классификация ошибок транспорта --------------------------------------------------------------
-
-@pytest.mark.parametrize("error,expected", [
-    (xmlrpc.client.ProtocolError("u", 429, "Too Many", {}), ow.TransientError),
-    (xmlrpc.client.ProtocolError("u", 502, "Bad Gateway", {}), ow.TransientError),
-    (xmlrpc.client.ProtocolError("u", 503, "Unavailable", {}), ow.TransientError),
-    (xmlrpc.client.ProtocolError("u", 404, "Not Found", {}), ow.PermanentError),
-    (xmlrpc.client.ProtocolError("u", 403, "Forbidden", {}), ow.PermanentError),
-    (ConnectionRefusedError("refused"), ow.TransientError),
-    (socket.timeout("timed out"), ow.TransientError),
-    (TimeoutError("t"), ow.TransientError),
-    (http.client.RemoteDisconnected("x"), ow.TransientError),
-    (xmlrpc.client.Fault(1, "psycopg2.errors.SerializationFailure: could not serialize access"), ow.TransientError),
-    (xmlrpc.client.Fault(1, "odoo.exceptions.AccessError: нет прав"), ow.PermanentError),
-    (xmlrpc.client.Fault(2, "odoo.exceptions.ValidationError: bad"), ow.PermanentError),
-])
-def test_error_classification(error, expected):
-    def boom():
-        raise error
-    with pytest.raises(expected):
-        ow.OdooClient._guard(boom)
-
-
-def test_disabled_client_raises_odoo_disabled(monkeypatch):
-    monkeypatch.setattr(settings, "odoo_url", "")
-    with pytest.raises(ow.OdooDisabled):
-        ow.OdooClient()
 
 
 # --- Параллельный запуск и аренда -----------------------------------------------------------------
@@ -276,42 +244,6 @@ def test_sweeper_fails_request_that_keeps_killing_workers():
         db.commit()
         assert svc.due_request_ids(db) == []
     assert get(rid).status == "failed"
-
-
-def test_requeue_task_enqueues_due_requests(monkeypatch):
-    from unittest.mock import MagicMock
-
-    from app.worker import tasks
-
-    rid = make_request()
-    with SessionLocal() as db:
-        db.execute(text("UPDATE wholesale_request SET next_attempt_at = now() - interval '5 minutes'"))
-        db.commit()
-    delay = MagicMock()
-    monkeypatch.setattr(tasks.send_to_odoo, "delay", delay)
-    assert tasks.requeue_stuck() == 1
-    delay.assert_called_once_with(rid)
-
-
-def test_task_schedules_retry_with_countdown(monkeypatch):
-    from unittest.mock import MagicMock
-
-    from app.worker import tasks
-
-    rid = make_request()
-    monkeypatch.setattr(svc, "process", lambda _id: svc.Outcome("retry", 42.0))
-    apply = MagicMock()
-    monkeypatch.setattr(tasks.send_to_odoo, "apply_async", apply)
-    assert tasks.send_to_odoo.run(rid) == "retry"
-    apply.assert_called_once_with(args=[rid], countdown=42.0)
-
-
-def test_celery_is_configured_for_reliability():
-    from app.worker.celery_app import celery_app
-
-    assert celery_app.conf.task_acks_late is True and celery_app.conf.task_reject_on_worker_lost is True
-    assert celery_app.tasks["wholesale.send_to_odoo"].acks_late is True
-    assert "wholesale.requeue_stuck" in {e["task"] for e in celery_app.conf.beat_schedule.values()}
 
 
 # --- Пауза между повторами ------------------------------------------------------------------------

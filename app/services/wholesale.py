@@ -23,7 +23,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.wholesale import DONE, FAILED, PENDING, PROCESSING, WholesaleRequest
-from app.services import odoo_wholesale as ow
+from app.integrations.odoo import client as odoo_client
+from app.integrations.odoo import wholesale as odoo_steps
 
 log = logging.getLogger("uvicorn.error")
 
@@ -73,44 +74,44 @@ def _finish(db: Session, req: WholesaleRequest, **values) -> None:
     db.commit()
 
 
-def _run_steps(db: Session, o: ow.OdooClient, req: WholesaleRequest) -> None:
+def _run_steps(db: Session, o: odoo_client.OdooClient, req: WholesaleRequest) -> None:
     """Шаги по порядку; ID сохраняется и коммитится после каждого, поэтому повтор пропускает сделанное."""
     if not req.odoo_partner_id:
-        req.odoo_partner_id = ow.ensure_partner(o, req)
+        req.odoo_partner_id = odoo_steps.ensure_partner(o, req)
         db.commit()
     if not req.odoo_lead_id:
-        req.odoo_lead_id = ow.ensure_lead(o, req)
+        req.odoo_lead_id = odoo_steps.ensure_lead(o, req)
         db.commit()
     if any(not i.odoo_product_id for i in req.items):
         # Транзакционная блокировка: снимается коммитом ниже. Нужна, чтобы параллельные заявки не создали товар дважды
         db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": PRODUCT_SYNC_LOCK})
         for item in req.items:
             if not item.odoo_product_id:
-                item.odoo_product_id = ow.resolve_product(o, item.sku, item.name, item.unit_price_cents)
+                item.odoo_product_id = odoo_steps.resolve_product(o, item.sku, item.name, item.unit_price_cents)
         db.commit()
     if not req.odoo_order_id:
-        req.odoo_order_id = ow.ensure_quotation(o, req)
+        req.odoo_order_id = odoo_steps.ensure_quotation(o, req)
         db.commit()
     if not req.odoo_activity_id:
-        req.odoo_activity_id = ow.ensure_activity(o, req)
+        req.odoo_activity_id = odoo_steps.ensure_activity(o, req)
         db.commit()
 
 
-def process(request_id: int, client_factory: Callable[[], ow.OdooClient] = ow.OdooClient, session_factory=SessionLocal) -> Outcome:
+def process(request_id: int, client_factory: Callable[[], odoo_client.OdooClient] = odoo_client.OdooClient, session_factory=SessionLocal) -> Outcome:
     with session_factory() as db:
         req = claim(db, request_id)
         if req is None:
             return Outcome("skipped")
         try:
             _run_steps_with_client(db, client_factory, req)
-        except ow.OdooDisabled:
+        except odoo_client.OdooDisabled:
             # Интеграция выключена: не тратим попытку, ждём включения
             db.rollback()
             delay = 300.0
             _finish(db, req, status=PENDING, attempts=max(0, req.attempts - 1),
                     next_attempt_at=func.now() + timedelta(seconds=delay), last_error="Odoo выключена (ODOO_URL пуст)")
             return Outcome("disabled", delay)
-        except ow.TransientError as e:
+        except odoo_client.TransientError as e:
             db.rollback()
             db.refresh(req)
             if req.attempts >= settings.wholesale_max_attempts:
@@ -121,7 +122,7 @@ def process(request_id: int, client_factory: Callable[[], ow.OdooClient] = ow.Od
             log.warning("Оптовая заявка %s: попытка %s не удалась (%s), повтор через %.0f с", req.number, req.attempts, e, delay)
             _finish(db, req, status=PENDING, last_error=str(e), next_attempt_at=func.now() + timedelta(seconds=delay))
             return Outcome("retry", delay)
-        except ow.PermanentError as e:
+        except odoo_client.PermanentError as e:
             db.rollback()
             db.refresh(req)
             log.error("Оптовая заявка %s: ошибка данных, повтор не поможет: %s", req.number, e)

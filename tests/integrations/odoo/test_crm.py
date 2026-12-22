@@ -8,7 +8,7 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.database import engine
 from app.main import app
-from app.services import odoo
+from app.integrations.odoo import crm as odoo
 from tests.fakes.odoo import FakeOdoo
 
 
@@ -45,3 +45,30 @@ def test_register_endpoint_triggers_contact_sync_only(monkeypatch):
         with engine.begin() as c:
             c.execute(text("DELETE FROM users WHERE email = :e"), {"e": email})
 
+
+
+# --- Оплаченный заказ -------------------------------------------------------------------------
+
+def test_paid_order_creates_won_lead_once(monkeypatch):
+    fake = use_fake(monkeypatch)
+    odoo.sync_paid_order(42, "payer@example.com", "Плательщик", 12345, ["Кружка × 2"])
+    odoo.sync_paid_order(42, "payer@example.com", "Плательщик", 12345, ["Кружка × 2"])  # Stripe прислал событие дважды
+    assert fake.count("crm.lead") == 1 and fake.count("res.partner") == 1
+    lead = next(iter(fake.db["crm.lead"].values()))
+    assert lead["name"] == "Заказ #42" and lead["expected_revenue"] == 123.45 and lead["won"] is True
+
+
+def test_odoo_failure_never_breaks_the_shop(monkeypatch):
+    from functools import lru_cache
+
+    fake = FakeOdoo()
+    fake.fail("res.partner", "search", RuntimeError("Odoo упала"))
+    monkeypatch.setattr(settings, "odoo_url", "http://odoo.test")
+    monkeypatch.setattr(odoo, "_client", lru_cache(maxsize=1)(lambda: fake))
+    assert odoo.sync_registration("a@example.com", "A") is None  # исключение поглощено и залогировано
+
+
+def test_disabled_integration_is_noop(monkeypatch):
+    monkeypatch.setattr(settings, "odoo_url", "")
+    assert odoo.sync_registration("a@example.com", "A") is None
+    assert odoo.sync_paid_order(1, "a@example.com", "A", 100, []) is None

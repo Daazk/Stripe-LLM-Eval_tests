@@ -12,16 +12,9 @@ import xmlrpc.client
 from functools import lru_cache
 
 from app.core.config import settings
+from app.integrations.odoo.client import TimeoutTransport
 
 log = logging.getLogger("uvicorn.error")
-TIMEOUT = 10  # секунд на один запрос: Odoo не должна подвешивать потоки магазина
-
-
-class _TimeoutTransport(xmlrpc.client.Transport):
-    def make_connection(self, host):
-        conn = super().make_connection(host)
-        conn.timeout = TIMEOUT
-        return conn
 
 
 def enabled() -> bool:
@@ -32,8 +25,8 @@ class _Odoo:
     def __init__(self) -> None:
         base = settings.odoo_url.rstrip("/")
         self.db = settings.odoo_db
-        self.common = xmlrpc.client.ServerProxy(f"{base}/xmlrpc/2/common", transport=_TimeoutTransport())
-        self.models = xmlrpc.client.ServerProxy(f"{base}/xmlrpc/2/object", transport=_TimeoutTransport())
+        self.common = xmlrpc.client.ServerProxy(f"{base}/xmlrpc/2/common", transport=TimeoutTransport())
+        self.models = xmlrpc.client.ServerProxy(f"{base}/xmlrpc/2/object", transport=TimeoutTransport())
         self.uid = self.common.authenticate(self.db, settings.odoo_login, settings.odoo_admin_password, {})
         if not self.uid:
             raise RuntimeError("Odoo: не удалось войти (проверьте ODOO_LOGIN и ODOO_ADMIN_PASSWORD)")
