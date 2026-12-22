@@ -151,10 +151,10 @@ services:
         condition: service_completed_successfully
     volumes:
       - ./app:/srv/app:ro
-    command: celery -A app.worker.celery_app worker -l info --concurrency 2
+    command: celery -A app.tasks.celery_app worker -l info --concurrency 2
     # HEALTHCHECK из Dockerfile проверяет http-порт api, а у worker и beat его нет
     healthcheck:
-      test: ["CMD-SHELL", "celery -A app.worker.celery_app inspect ping -d celery@$$HOSTNAME -t 5 | grep -q pong"]
+      test: ["CMD-SHELL", "celery -A app.tasks.celery_app inspect ping -d celery@$$HOSTNAME -t 5 | grep -q pong"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -172,7 +172,7 @@ services:
     depends_on: *celery-deps
     volumes:
       - ./app:/srv/app:ro
-    command: celery -A app.worker.celery_app beat -l info -s /tmp/celerybeat-schedule --pidfile=
+    command: celery -A app.tasks.celery_app beat -l info -s /tmp/celerybeat-schedule --pidfile=
     healthcheck:
       disable: true
     read_only: true

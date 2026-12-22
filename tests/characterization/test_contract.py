@@ -19,7 +19,7 @@ FILE = Path(__file__).with_name("contract.json")
 
 def current() -> dict:
     from app.main import app
-    from app.worker.celery_app import celery_app
+    from app.tasks.celery_app import celery_app
 
     celery_app.loader.import_default_modules()
     tasks = sorted(n for n in celery_app.tasks if not n.startswith("celery."))

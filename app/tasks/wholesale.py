@@ -2,7 +2,7 @@ import logging
 
 from app.core.database import SessionLocal
 from app.services import wholesale as svc
-from app.worker.celery_app import celery_app
+from app.tasks.celery_app import celery_app
 
 log = logging.getLogger("uvicorn.error")
 

@@ -29,7 +29,7 @@ def enqueue(request_id: int) -> None:
     """Поставить задачу в Celery. Вызывается ПОСЛЕ коммита заявки. Любой сбой брокера не страшен: заявка уже в БД
     со статусом pending, и её подберёт beat."""
     try:
-        from app.worker.tasks import send_to_odoo
+        from app.tasks.wholesale import send_to_odoo
 
         send_to_odoo.delay(request_id)
     except Exception as e:

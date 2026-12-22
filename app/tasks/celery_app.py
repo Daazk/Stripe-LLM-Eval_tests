@@ -1,7 +1,7 @@
 """Настройка Celery. Запуск (в docker compose это сервисы worker и beat):
 
-    celery -A app.worker.celery_app worker -l info
-    celery -A app.worker.celery_app beat -l info
+    celery -A app.tasks.celery_app worker -l info
+    celery -A app.tasks.celery_app beat -l info
 """
 
 from celery import Celery
@@ -9,7 +9,7 @@ from celery import Celery
 from app.core.config import settings
 
 # Адрес-заглушка, если брокер не настроен: приложение и тесты импортируются, а отправка ловит ошибку подключения
-celery_app = Celery("shop", broker=settings.celery_broker_url or "memory://", include=["app.worker.tasks"])
+celery_app = Celery("shop", broker=settings.celery_broker_url or "memory://", include=["app.tasks.wholesale"])
 
 celery_app.conf.update(
     task_serializer="json",

@@ -151,7 +151,7 @@ def test_broker_down_does_not_lose_request_or_delay_answer(monkeypatch):
     from kombu.exceptions import OperationalError
 
     boom = MagicMock(side_effect=OperationalError("broker down"))
-    monkeypatch.setattr("app.worker.tasks.send_to_odoo.delay", boom)
+    monkeypatch.setattr("app.tasks.wholesale.send_to_odoo.delay", boom)
     r = client.post("/api/wholesale", json=payload())
     assert r.status_code == 200  # покупатель получил ответ
     assert boom.called
@@ -161,7 +161,7 @@ def test_broker_down_does_not_lose_request_or_delay_answer(monkeypatch):
 
 def test_task_receives_only_id(monkeypatch):
     delay = MagicMock()
-    monkeypatch.setattr("app.worker.tasks.send_to_odoo.delay", delay)
+    monkeypatch.setattr("app.tasks.wholesale.send_to_odoo.delay", delay)
     out = client.post("/api/wholesale", json=payload()).json()
     delay.assert_called_once_with(out["id"])
 
@@ -173,7 +173,7 @@ def test_request_is_committed_before_enqueue(monkeypatch):
         with SessionLocal() as db:  # отдельное соединение видит только закоммитенное
             seen["status"] = db.scalar(select(WholesaleRequest.status).where(WholesaleRequest.id == rid))
 
-    monkeypatch.setattr("app.worker.tasks.send_to_odoo.delay", check)
+    monkeypatch.setattr("app.tasks.wholesale.send_to_odoo.delay", check)
     client.post("/api/wholesale", json=payload())
     assert seen["status"] == "pending"
 
