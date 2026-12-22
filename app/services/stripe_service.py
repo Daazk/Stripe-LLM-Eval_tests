@@ -34,16 +34,17 @@ def create_checkout_session(order: Order, customer_email: str):
         params={
             # payment = разовый платёж (для подписок было бы subscription)
             "mode": "payment",
+            # Одна строка Stripe на каждую позицию заказа. price_data: цену передаём "на лету" из нашей БД
             "line_items": [
                 {
-                    # price_data: цену передаём "на лету" из нашей БД
                     "price_data": {
                         "currency": order.currency,
-                        "unit_amount": order.amount_cents // order.quantity,
-                        "product_data": {"name": order.product.name},
+                        "unit_amount": item.unit_price_cents,
+                        "product_data": {"name": item.product.name},
                     },
-                    "quantity": order.quantity,
+                    "quantity": item.quantity,
                 }
+                for item in order.items
             ],
             "customer_email": customer_email,
             # Связь "сессия Stripe <-> наш заказ"

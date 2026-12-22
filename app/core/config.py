@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     base_url: str = "http://localhost:8000"
     currency: str = "usd"
 
+    # --- Odoo CRM --- (пустой odoo_url выключает интеграцию)
+    odoo_url: str = ""
+    odoo_db: str = "odoo"
+    odoo_login: str = "admin"
+    odoo_admin_password: str = ""
+
     # --- Авторизация ---
     session_cookie: str = "session"
     session_ttl_hours: int = 24 * 7

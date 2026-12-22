@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/static/fonts/fonts.css"><link rel="stylesheet" href="/static/css/style.css">
+  <title>Управление товарами — Devcraft</title>
+</head>
+<body>
+  <header class="header scrolled"><div class="container header-in">
+    <a class="logo" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 11 16 30 4 11z" fill="#1e5a46"/><path d="M16 2 22 11 16 30 10 11z" fill="#7cc7a4"/></svg>Devcraft</a>
+    <a class="btn btn--ghost btn--sm header-actions" href="/">← В магазин</a>
+  </div></header>
+  <main class="container admin-wrap">
+    <span class="eyebrow">Администратор</span>
+    <h1>Каталог <span class="hl">товаров</span></h1>
+    <p class="muted" id="gate">Проверяем доступ…</p>
+    <div id="panel" hidden>
+      <p class="muted">Товары разбиты по категориям: раскройте нужную. Нажмите «Черновик от ИИ», проверьте текст и сохраните. Ничего не записывается, пока вы не нажмёте «Сохранить».</p>
+      <section class="adm-forms">
+        <form class="adm-form" id="cat-form">
+          <h2>Новая категория</h2>
+          <input class="field" id="cat-name" placeholder="Название, например: Наборы для дома" maxlength="50" required>
+          <input class="field" id="cat-tagline" placeholder="Слоган (необязательно)" maxlength="200">
+          <label class="adm-label">Значок раздела <select class="field" id="cat-icon"></select></label>
+          <button class="btn btn--sm" type="submit">Создать категорию</button>
+        </form>
+        <form class="adm-form" id="prod-form">
+          <h2>Новый товар</h2>
+          <input class="field" id="prod-name" placeholder="Название товара" maxlength="200" required>
+          <div class="row">
+            <label class="adm-label">Категория <select class="field" id="prod-category" required></select></label>
+            <label class="adm-label">Цена <input class="field" id="prod-price" type="number" min="0.01" step="0.01" placeholder="19.90" required></label>
+          </div>
+          <textarea class="field" id="prod-desc" rows="3" maxlength="2000" placeholder="Описание (можно потом написать черновиком от ИИ)"></textarea>
+          <div class="row">
+            <label class="adm-label">Значок <select class="field" id="prod-icon"></select></label>
+            <label class="adm-label">Цвет <input id="prod-hue" type="range" min="0" max="360" value="160"></label>
+            <span id="prod-preview"></span>
+          </div>
+          <label class="adm-label"><input id="prod-featured" type="checkbox"> «Выбор магазина»</label>
+          <button class="btn btn--sm" type="submit">Добавить товар</button>
+        </form>
+      </section>
+      <form class="controls" id="search-form"><input class="field search" id="search" type="search" placeholder="Поиск товара" autocomplete="off"></form>
+      <div id="list"></div>
+    </div>
+  </main>
+  <div class="toasts" id="toasts" aria-live="assertive"></div>
+  <script src="/static/js/art.js"></script>
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/admin.js"></script>
+</body>
+</html>

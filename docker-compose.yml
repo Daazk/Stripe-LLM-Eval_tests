@@ -76,7 +76,10 @@ services:
       # env_file отдаёт контейнеру весь .env, в том числе пароль владельца базы. Приложению он не нужен:
       # без этого пароля взлом приложения не даёт прав менять схему.
       POSTGRES_PASSWORD: ""
+      ODOO_DB_PASSWORD: ""
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      # Odoo: пусто в ODOO_URL = интеграция выключена. Внутри сети compose Odoo доступен по имени сервиса
+      ODOO_URL: ${ODOO_URL-http://odoo:8069}
     depends_on:
       db:
         condition: service_healthy
@@ -113,5 +116,77 @@ services:
     depends_on:
       - api
 
+  # --- Odoo CRM (учебная интеграция). Своя база, не пересекается с базой магазина ---
+  odoo-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: odoo
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${ODOO_DB_PASSWORD:?Задайте ODOO_DB_PASSWORD в .env}
+    volumes:
+      - odoo-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U odoo -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Одноразовая инициализация: создаёт базу odoo, ставит модули CRM и контакты, задаёт пароль админа из .env.
+  # Повторный запуск безопасен: если база уже есть, ничего не делает.
+  odoo-init:
+    image: odoo:18
+    restart: "no"
+    environment:
+      HOST: odoo-db
+      USER: odoo
+      PASSWORD: ${ODOO_DB_PASSWORD}
+      ODOO_ADMIN_PASSWORD: ${ODOO_ADMIN_PASSWORD:?Задайте ODOO_ADMIN_PASSWORD в .env}
+    volumes:
+      - odoo-data:/var/lib/odoo
+    depends_on:
+      odoo-db:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        if PGPASSWORD="$$PASSWORD" psql -h odoo-db -U odoo -lqt | cut -d'|' -f1 | grep -qw odoo; then
+          echo "База odoo уже есть, пропускаю"; exit 0
+        fi
+        odoo -d odoo -i base,crm,contacts --without-demo=all --stop-after-init \
+          --db_host odoo-db --db_user odoo --db_password "$$PASSWORD"
+        printf '%s\n' \
+          "env.ref('base.user_admin').password = __import__('os').environ['ODOO_ADMIN_PASSWORD']" \
+          "lang = env['res.lang']._activate_lang('ru_RU')" \
+          "env['base.language.install'].create({'overwrite': True, 'lang_ids': [(6, 0, [lang.id])]}).lang_install()" \
+          "env.ref('base.user_admin').lang = 'ru_RU'" \
+          "env['ir.default'].set('res.partner', 'lang', 'ru_RU')" \
+          "env.cr.commit()" \
+          | odoo shell -d odoo --db_host odoo-db --db_user odoo --db_password "$$PASSWORD"
+
+  odoo:
+    image: odoo:18
+    restart: unless-stopped
+    environment:
+      HOST: odoo-db
+      USER: odoo
+      PASSWORD: ${ODOO_DB_PASSWORD}
+    command: odoo -d odoo --db-filter=^odoo$$ --no-database-list
+    volumes:
+      - odoo-data:/var/lib/odoo
+    # Только localhost хоста: интерфейс Odoo на http://localhost:8069
+    ports:
+      - "127.0.0.1:${ODOO_PORT:-8069}:8069"
+    depends_on:
+      odoo-db:
+        condition: service_healthy
+      odoo-init:
+        condition: service_completed_successfully
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
 volumes:
   pgdata:
+  odoo-pgdata:
+  odoo-data:

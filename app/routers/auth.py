@@ -3,7 +3,7 @@
 import logging
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models import User, UserSession
+from app.services import odoo
 from app.core.ratelimit import SlidingWindowLimiter
 from app.schemas import UserOut
 from app.core.security import (
@@ -79,7 +80,9 @@ def _start_session(db: Session, user: User, response: Response) -> None:
 
 
 @router.post("/register", response_model=UserOut, status_code=201)
-def register(data: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)):
+def register(
+    data: RegisterIn, request: Request, response: Response, background: BackgroundTasks, db: Session = Depends(get_db)
+):
     ip = request.client.host if request.client else "unknown"
     if not register_by_ip.hit(ip):
         raise HTTPException(
@@ -98,6 +101,7 @@ def register(data: RegisterIn, request: Request, response: Response, db: Session
         raise HTTPException(409, "Этот email уже зарегистрирован")
 
     _start_session(db, user, response)
+    background.add_task(odoo.sync_registration, user.email, user.name)
     return user
 
 

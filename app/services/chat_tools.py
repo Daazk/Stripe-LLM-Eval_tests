@@ -154,7 +154,7 @@ class ToolError(Exception):
 
 
 def _product_dict(p: Product) -> dict:
-    return {"id": p.id, "name": p.name, "category": p.category, "description": p.description[:MAX_DESCRIPTION_CHARS], "price": money(p.price_cents)}
+    return {"id": p.id, "name": p.name, "category": p.category, "description": p.description[:MAX_DESCRIPTION_CHARS], "specs": "; ".join(f"{k}: {v}" for k, v in (p.specs or [])), "price": money(p.price_cents)}
 
 
 # Список категорий почти не меняется, а нужен каждому поиску: держим в памяти на минуту,
@@ -167,7 +167,7 @@ async def _known_categories(ctx: ToolContext, *, refresh: bool = False) -> list[
     global _categories_cache
     now = time.monotonic()
     if refresh or _categories_cache is None or now - _categories_cache[0] > _CATEGORIES_TTL:
-        names = list(await ctx.db.scalars(select(Product.category).distinct().order_by(Product.category)))
+        names = list(await ctx.db.scalars(select(Product.category).where(Product.is_active).distinct().order_by(Product.category)))
         _categories_cache = (now, names)
     return _categories_cache[1]
 
@@ -187,7 +187,7 @@ async def _search_products(ctx: ToolContext, args: SearchProductsIn) -> dict:
     order = {"id": Product.id, "price_asc": Product.price_cents, "price_desc": Product.price_cents.desc()}[args.order_by]
     # count(*) OVER () считается по всем подходящим строкам ДО limit, поэтому total_matches приходит
     # в том же запросе, что и товары (раньше это был отдельный COUNT).
-    query = select(Product, func.count().over()).order_by(order, Product.id).limit(args.limit)
+    query = select(Product, func.count().over()).where(Product.is_active).order_by(order, Product.id).limit(args.limit)
     if args.query:
         # icontains + autoescape: символы % и _ в запросе не работают как шаблон
         query = query.where(
@@ -210,7 +210,7 @@ async def _search_products(ctx: ToolContext, args: SearchProductsIn) -> dict:
 
 async def _get_product(ctx: ToolContext, args: GetProductIn) -> dict:
     product = await ctx.db.get(Product, args.product_id)
-    if not product:
+    if not product or not product.is_active:
         raise ToolError(f"Товар с id {args.product_id} не найден. Найди id через search_products.")
     return _product_dict(product)
 
@@ -225,9 +225,8 @@ async def _get_my_orders(ctx: ToolContext, args: GetMyOrdersIn) -> dict:
         "orders": [
             {
                 "order_id": o.id,
-                "product_id": o.product_id,  # чтобы «закажи ещё раз» не требовало поиска по названию
-                "product": o.product_name,
-                "quantity": o.quantity,
+                # product_id нужен, чтобы «закажи ещё раз» не требовало поиска по названию
+                "items": [{"product_id": i.product_id, "product": i.product_name, "quantity": i.quantity} for i in o.items],
                 "total": money(o.amount_cents),
                 "status": o.status,
                 "created_at": o.created_at.isoformat(timespec="minutes"),
@@ -239,7 +238,7 @@ async def _get_my_orders(ctx: ToolContext, args: GetMyOrdersIn) -> dict:
 
 async def _propose_purchase(ctx: ToolContext, args: ProposePurchaseIn) -> dict:
     product = await ctx.db.get(Product, args.product_id)
-    if not product:
+    if not product or not product.is_active:
         raise ToolError(f"Товар с id {args.product_id} не найден. Найди id через search_products.")
     total = money(product.price_cents * args.quantity)
     action = {"type": "buy", "product_id": product.id, "product_name": product.name, "quantity": args.quantity, "total": total}

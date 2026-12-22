@@ -1,0 +1,43 @@
+// Иллюстрации товаров. Фото в каталоге нет, поэтому каждый товар рисуется значком (icon) и оттенком (hue) из базы.
+// Классы a/b/c/k задают цвета в style.css через переменные --a, --b, --c: так один значок подходит под любой оттенок.
+// Строки ниже статичные (из этого файла), данные из базы в SVG не попадают: выбор идёт только по ключу.
+const ICONS = {
+  tshirt: '<path class="a" d="M40 22 56 16q4 9 8 0l16 6 20 20-12 12-6-6v54H38V48l-6 6L20 42z"/><path class="k" d="M52 17q8 14 16 0"/><circle class="c" cx="60" cy="62" r="11"/><path class="a" d="M55 62l3 3 7-7" opacity=".5"/>',
+  hoodie: '<path class="a" d="M38 28 50 22h20l12 6 20 22-12 12-6-6v52H36V56l-6 6L18 50z"/><path class="b" d="M46 22q14-14 28 0l-4 20q-10 6-20 0z"/><path class="c" d="M42 78h36v18H42z"/><path class="k" d="M56 42v14M64 42v14"/>',
+  cap: '<path class="a" d="M24 74Q24 32 62 32t38 42z"/><path class="b" d="M18 74h92q6 12-16 12H32Q10 86 18 74z"/><circle class="c" cx="62" cy="30" r="5"/><path class="k" d="M62 34v36"/>',
+  socks: '<path class="a" d="M48 14h28v46l20 20q8 14-6 20-10 4-20-6L48 72z"/><path class="c" d="M48 22h28v8H48z"/><path class="b" d="M48 38h28v6H48z"/>',
+  mug: '<path class="k b2" d="M84 50h10q12 0 12 12t-14 12H84"/><path class="a" d="M28 34h58v50q0 16-16 16H44q-16 0-16-16z"/><path class="c" d="M40 56h34v6H40z" opacity=".7"/><path class="k" d="M48 14q-6 8 0 14M62 12q-6 8 0 16M76 14q-6 8 0 14"/>',
+  cup: '<ellipse class="b" cx="60" cy="94" rx="40" ry="8"/><path class="k b2" d="M82 52h6q10 0 10 10t-10 10h-8"/><path class="a" d="M26 44h58v22q0 24-29 24T26 66z"/><path class="c" d="M34 52h42" opacity=".7"/><path class="k" d="M50 22q-5 7 0 13M64 20q-5 7 0 15"/>',
+  bottle: '<rect class="b" x="50" y="10" width="20" height="14" rx="4"/><path class="a" d="M50 24h20v8q14 6 14 22v46q0 8-8 8H44q-8 0-8-8V54q0-16 14-22z"/><rect class="c" x="42" y="58" width="36" height="26" rx="4"/><path class="a" d="M50 66h20M50 74h14" opacity=".5"/>',
+  thermos: '<rect class="b" x="40" y="10" width="40" height="16" rx="6"/><rect class="a" x="38" y="26" width="44" height="84" rx="10"/><rect class="c" x="38" y="50" width="44" height="12"/><path class="k" d="M48 70v30" opacity=".5"/>',
+  backpack: '<path class="k b2" d="M48 26q0-12 12-12t12 12"/><path class="a" d="M32 42q0-20 28-20t28 20v54q0 10-10 10H42q-10 0-10-10z"/><rect class="b" x="42" y="62" width="36" height="30" rx="6"/><path class="k" d="M42 72h36M60 62v10"/><rect class="c" x="52" y="38" width="16" height="6" rx="3"/>',
+  bag: '<path class="k b2" d="M44 44V32q0-14 16-14t16 14v12"/><path class="a" d="M26 44h68l6 56q0 6-6 6H26q-6 0-6-6z"/><path class="b" d="M26 44h68l1 10H25z"/><circle class="c" cx="60" cy="70" r="9"/>',
+  notebook: '<rect class="a" x="30" y="14" width="64" height="92" rx="6"/><rect class="b" x="30" y="14" width="10" height="92" rx="4"/><rect class="c" x="50" y="30" width="34" height="22" rx="3"/><path class="k" d="M52 66h30M52 76h24M52 86h28" opacity=".6"/>',
+  stickers: '<rect class="a" x="22" y="26" width="46" height="46" rx="12" transform="rotate(-10 45 49)"/><circle class="b" cx="78" cy="48" r="24"/><path class="c" d="m66 80 8 4 8-4-1 9 6 6-9 2-4 8-4-8-9-2 6-6z" transform="translate(-4 4)"/><path class="k" d="m34 50 8 8 14-16" transform="rotate(-10 45 49)"/>',
+  mousepad: '<path class="a" d="M10 44q0-8 10-9l78-8q10-1 12 8l4 40q1 9-9 10l-78 8q-10 1-11-8z"/><ellipse class="c" cx="66" cy="58" rx="11" ry="15"/><path class="k" d="M66 43v13M55 58h22" opacity=".6"/>',
+  keyboard: '<rect class="a" x="10" y="34" width="100" height="56" rx="8"/><g class="c"><rect x="18" y="42" width="12" height="10" rx="2"/><rect x="34" y="42" width="12" height="10" rx="2"/><rect x="50" y="42" width="12" height="10" rx="2"/><rect x="66" y="42" width="12" height="10" rx="2"/><rect x="82" y="42" width="12" height="10" rx="2"/><rect x="18" y="56" width="12" height="10" rx="2"/><rect x="34" y="56" width="12" height="10" rx="2"/><rect x="50" y="56" width="12" height="10" rx="2"/><rect x="66" y="56" width="12" height="10" rx="2"/><rect x="82" y="56" width="12" height="10" rx="2"/></g><rect class="b" x="30" y="70" width="60" height="10" rx="3"/>',
+  mouse: '<path class="a" d="M60 14c22 0 32 16 32 38v14c0 24-14 40-32 40S28 90 28 66V52c0-22 10-38 32-38z"/><path class="k" d="M28 54h64M60 14v40"/><rect class="c" x="55" y="26" width="10" height="18" rx="5"/>',
+  stand: '<rect class="b" x="24" y="14" width="72" height="48" rx="5" transform="rotate(-4 60 38)"/><rect class="c" x="30" y="20" width="60" height="36" rx="3" transform="rotate(-4 60 38)"/><path class="a" d="M26 98 56 66h40L108 98q2 6-4 6H30q-6 0-4-6z"/><path class="k" d="M44 88h40" opacity=".5"/>',
+  hub: '<rect class="a" x="14" y="46" width="92" height="34" rx="8"/><g class="c"><rect x="26" y="56" width="14" height="14" rx="2"/><rect x="46" y="56" width="14" height="14" rx="2"/><rect x="66" y="56" width="14" height="14" rx="2"/><rect x="86" y="56" width="10" height="14" rx="2"/></g><path class="k b2" d="M60 46V28q0-10 12-10h16"/>',
+  webcam: '<rect class="b" x="50" y="82" width="20" height="22" rx="3"/><rect class="b" x="34" y="100" width="52" height="8" rx="4"/><circle class="a" cx="60" cy="48" r="36"/><circle class="c" cx="60" cy="48" r="22"/><circle class="a" cx="60" cy="48" r="12"/><circle class="c" cx="55" cy="43" r="4"/>',
+  headphones: '<path class="k b2" d="M26 70V58q0-38 34-38t34 38v12"/><rect class="a" x="16" y="64" width="22" height="38" rx="9"/><rect class="a" x="82" y="64" width="22" height="38" rx="9"/><rect class="c" x="22" y="72" width="10" height="22" rx="5"/><rect class="c" x="88" y="72" width="10" height="22" rx="5"/>',
+  lamp: '<path class="c" d="M40 54h40l14 44H26z" opacity=".55"/><path class="a" d="M38 20h34l10 32H28z"/><path class="k b2" d="M60 52v14l-20 24"/><ellipse class="b" cx="44" cy="104" rx="26" ry="6"/>',
+  book: '<path class="a" d="M26 14h60q6 0 6 6v78q0 6-6 6H30q-8 0-8-8V18q0-4 4-4z"/><path class="c" d="M32 98h56v8H32z"/><path class="b" d="M26 14h8v84h-8z"/><path class="c" d="M46 34h32v8H46zM46 48h22v6H46z" opacity=".85"/>',
+  course: '<rect class="a" x="12" y="22" width="96" height="64" rx="8"/><rect class="c" x="20" y="30" width="80" height="48" rx="4"/><path class="b" d="m52 42 24 12-24 12z"/><rect class="a" x="40" y="94" width="40" height="6" rx="3"/>',
+  blanket: '<path class="a" d="M14 34q14-8 28 0t28 0 28 0 14 0v56q-14 8-28 0t-28 0-28 0-14 0z"/><path class="b" d="M14 56q14-8 28 0t28 0 28 0 14 0v12q-14 8-28 0t-28 0-28 0-14 0z"/><path class="k" d="M20 98v8M36 98v8M52 98v8M68 98v8M84 98v8M100 98v8" opacity=".7"/>',
+  plush: '<path class="k b3 a-s" d="M24 94q-2-24 26-24t30-26q-2-22-24-14"/><circle class="a" cx="58" cy="26" r="16"/><circle class="c" cx="53" cy="23" r="3.4"/><circle class="c" cx="64" cy="23" r="3.4"/><path class="k" d="M58 38v8m0 0-4 4m4-4 4 4"/>',
+  cube: '<g><rect class="a" x="22" y="22" width="24" height="24" rx="4"/><rect class="c" x="48" y="22" width="24" height="24" rx="4"/><rect class="b" x="74" y="22" width="24" height="24" rx="4"/><rect class="b" x="22" y="48" width="24" height="24" rx="4"/><rect class="a" x="48" y="48" width="24" height="24" rx="4"/><rect class="c" x="74" y="48" width="24" height="24" rx="4"/><rect class="c" x="22" y="74" width="24" height="24" rx="4"/><rect class="b" x="48" y="74" width="24" height="24" rx="4"/><rect class="a" x="74" y="74" width="24" height="24" rx="4"/></g>',
+  organizer: '<rect class="a" x="14" y="58" width="92" height="38" rx="10"/><g class="c"><rect x="24" y="66" width="10" height="22" rx="4"/><rect x="40" y="66" width="10" height="22" rx="4"/><rect x="56" y="66" width="10" height="22" rx="4"/><rect x="72" y="66" width="10" height="22" rx="4"/><rect x="88" y="66" width="10" height="22" rx="4"/></g><path class="k b2" d="M29 66V40q0-14 14-14M61 66V34"/>',
+  gift: '<rect class="a" x="20" y="50" width="80" height="54" rx="6"/><rect class="b" x="14" y="36" width="92" height="20" rx="5"/><rect class="c" x="53" y="36" width="14" height="68"/><path class="k b2" d="M60 36C44 36 34 26 40 18s18 4 20 18zM60 36c16 0 26-10 20-18s-18 4-20 18z"/>',
+  speaker: '<rect class="a" x="26" y="12" width="68" height="96" rx="16"/><circle class="c" cx="60" cy="40" r="14"/><circle class="b" cx="60" cy="40" r="6"/><circle class="c" cx="60" cy="80" r="18"/><circle class="b" cx="60" cy="80" r="8"/>',
+};
+
+// Элемент с картинкой товара. size управляет только классом (art--sm, art--lg)
+function productArt(icon, hue, size = "") {
+  const wrap = document.createElement("div");
+  wrap.className = `art ${size}`.trim();
+  wrap.style.setProperty("--h", String(Number(hue) || 160));
+  const svg = ICONS[icon] || ICONS.gift;
+  wrap.innerHTML = `<span class="art-facet"></span><svg viewBox="0 0 120 120" role="img" aria-hidden="true">${svg}</svg>`;
+  return wrap;
+}

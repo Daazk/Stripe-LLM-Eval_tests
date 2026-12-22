@@ -3,11 +3,12 @@
 import logging
 
 import stripe
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.services import odoo
 from app.services.payments import apply_checkout_event
 
 log = logging.getLogger("uvicorn.error")
@@ -28,6 +29,7 @@ async def raw_body(request: Request) -> bytes:
 
 @router.post("/stripe/webhook")
 def stripe_webhook(
+    background: BackgroundTasks,
     payload: bytes = Depends(raw_body),
     stripe_signature: str = Header(default=""),
     db: Session = Depends(get_db),
@@ -45,7 +47,13 @@ def stripe_webhook(
 
     if event.type in HANDLED_EVENTS:
         # to_dict(): в новых версиях stripe-python у объектов нет метода .get()
-        apply_checkout_event(db, event.type, event.data.object.to_dict())
+        paid = apply_checkout_event(db, event.type, event.data.object.to_dict())
+        if paid:
+            # После ответа Stripe: медленная или упавшая Odoo не заставит Stripe повторять доставку
+            background.add_task(
+                odoo.sync_paid_order, paid.id, paid.user.email, paid.user.name, paid.amount_cents,
+                [f"{i.product_name} × {i.quantity}" for i in paid.items],
+            )
 
     # 2xx = "получил". При ошибке (5xx) Stripe повторит доставку позже
     return {"received": True}

@@ -3,83 +3,304 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Stripe practice shop</title>
+  <title>Devcraft — магазин для тех, кто пишет код</title>
+  <meta name="description" content="Одежда, аксессуары, электроника, книги и курсы для разработчиков. Умный ассистент подскажет, что выбрать.">
+  <link rel="preload" href="/static/fonts/cormorant-normal-600-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/fonts/fonts.css">
   <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 28 11 16 30 4 11z' fill='%231e5a46'/%3E%3Cpath d='M16 2 22 11 16 30 10 11z' fill='%237cc7a4'/%3E%3C/svg%3E">
 </head>
 <body>
-  <div class="layout">
-    <!-- Левая колонка: каталог и заказы -->
-    <main>
-      <h1>Учебный магазин со Stripe</h1>
-      <p id="error" class="error"></p>
-
-      <section id="catalog">
-        <h2>Товары</h2>
-        <div id="category-tabs" class="tabs" role="group" aria-label="Категории"></div>
-        <form id="search-form" class="row search-row" role="search">
-          <input id="search" type="search" placeholder="Поиск по товарам" maxlength="100" autocomplete="off" aria-label="Поиск по товарам">
-          <span id="found" class="muted"></span>
-        </form>
-        <div id="products" class="grid"></div>
-        <p id="products-empty" class="muted" hidden>Ничего не найдено. Попробуйте другую категорию или запрос.</p>
-        <nav id="pager" class="pager" aria-label="Страницы каталога" hidden>
-          <button id="prev" type="button">← Назад</button>
-          <span id="page-info"></span>
-          <button id="next" type="button">Вперёд →</button>
-        </nav>
-      </section>
-
-      <h2>Мои заказы</h2>
-      <section class="card">
-        <table>
-          <thead><tr><th>№</th><th>Товар</th><th>Кол-во</th><th>Сумма</th><th>Статус</th><th></th></tr></thead>
-          <tbody id="orders"></tbody>
-        </table>
-        <p><button id="refresh">Обновить</button></p>
-      </section>
-    </main>
-
-    <!-- Правая колонка: вход и ассистент. Остаётся на экране при прокрутке каталога -->
-    <aside class="sidebar">
-      <section class="card" id="auth">
-        <!-- Вход -->
-        <form id="login-form" class="stack">
-          <strong>Вход</strong>
-          <input id="login-email" type="email" placeholder="Email" required autocomplete="username">
-          <input id="login-password" type="password" placeholder="Пароль" required maxlength="128" autocomplete="current-password">
-          <button>Войти</button>
-          <button type="button" id="show-register" class="link">Создать аккаунт</button>
-        </form>
-        <!-- Регистрация -->
-        <form id="register-form" class="stack" hidden>
-          <strong>Регистрация</strong>
-          <input id="reg-name" placeholder="Имя" required maxlength="100" autocomplete="name">
-          <input id="reg-email" type="email" placeholder="Email" required autocomplete="username">
-          <input id="reg-password" type="password" placeholder="Пароль (от 10 символов)" required minlength="10" maxlength="128" autocomplete="new-password">
-          <button>Создать аккаунт</button>
-          <button type="button" id="show-login" class="link">Уже есть аккаунт</button>
-        </form>
-        <div id="user-info" class="user-info" hidden>
-          <span id="user-label"></span>
-          <button id="logout">Выйти</button>
+  <header class="header" id="header">
+    <div class="container header-in">
+      <a class="logo" href="/" aria-label="Devcraft, на главную">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 11 16 30 4 11z" fill="#1e5a46"/><path d="M16 2 22 11 16 30 10 11z" fill="#7cc7a4"/><path d="M4 11h24" stroke="#fff" stroke-opacity=".5"/></svg>
+        Devcraft
+      </a>
+      <nav class="nav" id="nav" aria-label="Основная навигация">
+        <a href="#catalog">Каталог</a>
+        <a href="#categories">Категории</a>
+        <a href="#assistant">Ассистент</a>
+        <a href="#about">О магазине</a>
+        <a href="#faq">Вопросы</a>
+      </nav>
+      <div class="header-actions">
+        <button class="cart-btn" id="open-cart" type="button" aria-label="Корзина">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 8V7a3 3 0 0 1 6 0v1"/></svg>
+          <span class="cart-count" id="cart-count" hidden>0</span>
+        </button>
+        <button class="btn btn--ghost btn--sm" id="open-login" type="button">Войти</button>
+        <div class="user-menu" id="user-menu" hidden>
+          <button class="avatar" id="avatar" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Меню аккаунта"></button>
+          <div class="user-pop" id="user-pop" hidden>
+            <div class="who"><strong id="user-name"></strong><span id="user-email"></span></div>
+            <a href="#orders-section" id="to-orders">Мои заказы</a>
+            <a href="/admin" id="to-admin" hidden>Управление товарами</a>
+            <button id="logout" type="button">Выйти</button>
+          </div>
         </div>
-      </section>
+      </div>
+      <button class="burger" id="burger" type="button" aria-label="Меню" aria-expanded="false" aria-controls="nav"><i></i></button>
+    </div>
+  </header>
 
-      <section class="card" id="chat">
-        <h2>Ассистент</h2>
-        <p id="chat-login-hint" class="muted">Войдите в аккаунт, чтобы спросить ассистента о товарах и заказах.</p>
-        <div id="chat-box" hidden>
-          <div id="chat-log" class="chat-log" aria-live="polite"></div>
-          <form id="chat-form" class="row">
-            <input id="chat-input" placeholder="Например: посоветуй кружку до 15 долларов" required maxlength="1000" autocomplete="off">
-            <button id="chat-send">Отправить</button>
-            <button type="button" id="chat-new" class="link">Новый чат</button>
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-in">
+        <div>
+          <span class="eyebrow">Магазин для разработчиков</span>
+          <h1>Вещи для тех, кто <span class="hl">строит</span> код</h1>
+          <p class="lead">Худи, клавиатуры, книги и курсы, которые приятно держать в руках. Собрали всё нужное для рабочего стола и подарков коллегам. А умный ассистент поможет выбрать за минуту.</p>
+          <div class="hero-cta">
+            <a class="btn" href="#catalog">Смотреть каталог</a>
+            <button class="btn btn--ghost" type="button" data-open-chat>Спросить ассистента</button>
+          </div>
+          <div class="hero-note">
+            <div><strong id="hero-count">47</strong>товаров в каталоге</div>
+            <div><strong>14</strong>дней на возврат</div>
+            <div><strong>24/7</strong>ассистент онлайн</div>
+          </div>
+        </div>
+        <div class="hero-art" id="hero-art" aria-hidden="true">
+          <div class="tagcard"><b>★</b><span>Выбор магазина<br><small class="muted">обновляется каждую неделю</small></span></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="strip" aria-hidden="true">
+      <div class="strip-track">
+        <span>Безопасная оплата через Stripe</span><span>Отправка за 1–2 рабочих дня</span><span>Возврат в течение 14 дней</span><span>Курсы доступны сразу после оплаты</span><span>ИИ-ассистент подскажет с выбором</span>
+        <span>Безопасная оплата через Stripe</span><span>Отправка за 1–2 рабочих дня</span><span>Возврат в течение 14 дней</span><span>Курсы доступны сразу после оплаты</span><span>ИИ-ассистент подскажет с выбором</span>
+      </div>
+    </div>
+
+    <!-- Категории -->
+    <section class="section" id="categories">
+      <div class="container">
+        <div class="section-head reveal">
+          <div><span class="eyebrow">Разделы</span><h2>Всё, что нужно <span class="hl">разработчику</span></h2></div>
+          <p>Шесть разделов с проверенными вещами. Выберите направление, и каталог ниже покажет только его.</p>
+        </div>
+        <div class="cat-grid" id="cat-grid"></div>
+      </div>
+    </section>
+
+    <!-- Выбор магазина -->
+    <section class="section dark" id="picks">
+      <div class="container">
+        <div class="section-head reveal">
+          <div><span class="eyebrow">Выбор магазина</span><h2>То, что берут <span class="hl">чаще всего</span></h2></div>
+          <p class="muted">Хиты, которые мы советуем в первую очередь.</p>
+        </div>
+        <div class="picks" id="picks-grid"></div>
+      </div>
+    </section>
+
+    <!-- Каталог -->
+    <section class="section" id="catalog">
+      <div class="container">
+        <div class="section-head reveal">
+          <div><span class="eyebrow">Каталог</span><h2>Весь <span class="hl">ассортимент</span></h2></div>
+          <p id="found" aria-live="polite"></p>
+        </div>
+        <div class="toolbar">
+          <div class="tabs" id="category-tabs" role="group" aria-label="Категории"></div>
+          <form class="controls" id="search-form" role="search">
+            <input class="field search" id="search" type="search" placeholder="Поиск по каталогу" maxlength="100" autocomplete="off" aria-label="Поиск по каталогу">
+            <select class="field" id="sort" aria-label="Сортировка">
+              <option value="popular">Сначала популярные</option>
+              <option value="price_asc">Сначала дешёвые</option>
+              <option value="price_desc">Сначала дорогие</option>
+              <option value="name">По названию</option>
+            </select>
           </form>
         </div>
-      </section>
+        <div class="cat-intro" id="cat-intro"></div>
+        <div class="grid" id="products"></div>
+        <div class="empty" id="products-empty" hidden>
+          <h3>Ничего не нашлось</h3>
+          <p>Попробуйте другое слово или откройте раздел целиком. Или спросите ассистента.</p>
+          <button class="btn btn--ghost btn--sm" id="reset-filters" type="button">Сбросить фильтры</button>
+        </div>
+        <nav class="pager" id="pager" aria-label="Страницы каталога" hidden>
+          <button class="btn btn--ghost btn--sm" id="prev" type="button">← Назад</button>
+          <span id="page-info" class="muted"></span>
+          <button class="btn btn--ghost btn--sm" id="next" type="button">Вперёд →</button>
+        </nav>
+      </div>
+    </section>
+
+    <!-- Заказы (после входа) -->
+    <section class="section" id="orders-section" hidden data-pt0>
+      <div class="container">
+        <div class="section-head">
+          <div><span class="eyebrow">Личный кабинет</span><h2>Мои <span class="hl">заказы</span></h2></div>
+          <button class="btn btn--ghost btn--sm" id="refresh" type="button">Обновить</button>
+        </div>
+        <div class="orders" id="orders"></div>
+        <p class="muted" id="orders-empty" hidden>Заказов пока нет. Самое время выбрать что-нибудь в каталоге.</p>
+      </div>
+    </section>
+
+    <!-- Цифры -->
+    <section class="section dark" aria-label="Магазин в цифрах">
+      <div class="container">
+        <div class="section-head reveal"><div><span class="eyebrow">Devcraft в цифрах</span><h2>Небольшой магазин <span class="hl">с вниманием</span> к деталям</h2></div></div>
+        <div class="stats">
+          <div class="stat reveal"><b><span data-count="47" id="stat-products">47</span><em>+</em></b><span>товаров, отобранных вручную</span></div>
+          <div class="stat reveal" data-d="1"><b><span data-count="6">6</span></b><span>тематических разделов каталога</span></div>
+          <div class="stat reveal" data-d="2"><b><span data-count="14">14</span></b><span>дней на возврат без вопросов</span></div>
+          <div class="stat reveal" data-d="3"><b><span data-count="24">24</span><em>/7</em></b><span>работает ИИ-ассистент</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Ассистент -->
+    <section class="section" id="assistant">
+      <div class="container assistant">
+        <div class="reveal">
+          <span class="eyebrow">ИИ-ассистент</span>
+          <h2>Не знаете, что <span class="hl">выбрать</span>? Спросите</h2>
+          <p>Ассистент знает весь каталог, сравнивает товары, подбирает подарки под бюджет и подсказывает статус ваших заказов. Платите вы сами, по кнопке: ассистент ничего не купит без вас.</p>
+          <ul>
+            <li>Подбор подарка под бюджет и интересы</li>
+            <li>Сравнение товаров по цене и характеристикам</li>
+            <li>Статус и история ваших заказов</li>
+          </ul>
+          <button class="btn" type="button" data-open-chat>Открыть чат</button>
+        </div>
+        <div class="demo-chat reveal" data-d="1" aria-hidden="true">
+          <div class="m u">Нужен подарок коллеге-бэкендеру до 30 долларов</div>
+          <div class="m b">Вот три варианта: кружка «Ошибка 404» (14.50 USD), планер разработчика (12.50 USD) и подарочный набор… Подсказать, что лучше подойдёт?</div>
+          <div class="m u">Давай кружку</div>
+          <div class="m b">Готово! Нажмите кнопку оплаты под сообщением, и заказ будет оформлен.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- О магазине -->
+    <section class="section" id="about" data-pt0>
+      <div class="container about">
+        <div class="reveal"><span class="eyebrow">О магазине</span><h2>Сделано <span class="hl">для своих</span></h2></div>
+        <div class="about-text reveal" data-d="1">
+          <p>Devcraft начался с простой мысли: у разработчиков есть всё для работы, но мало вещей, которые приятно покупать и дарить. Мы отбираем товары вручную: ткань должна быть плотной, клавиатура удобной, а книга стоить того, чтобы её открыть.</p>
+          <p>Каждый товар мы описываем честно: из чего сделан, кому подойдёт, чем отличается от соседей. Если сомневаетесь, спросите ассистента или напишите нам.</p>
+        </div>
+        <div class="values">
+          <div class="value reveal"><div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg></div><h3>Отбор вручную</h3><p>В каталог попадают только вещи, которыми мы пользуемся сами. Без случайных товаров ради количества.</p></div>
+          <div class="value reveal" data-d="1"><div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div><h3>Безопасная оплата</h3><p>Платежи принимает Stripe. Данные вашей карты не попадают к нам и нигде не хранятся.</p></div>
+          <div class="value reveal" data-d="2"><div class="ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></div><h3>Лёгкий возврат</h3><p>Не подошёл размер или цвет? Верните неиспользованный товар в течение 14 дней.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section" id="faq" data-pt0>
+      <div class="container faq">
+        <div class="reveal"><span class="eyebrow">Вопросы и ответы</span><h2>Что чаще <span class="hl">спрашивают</span></h2></div>
+        <div class="faq-list reveal" data-d="1">
+          <details class="q"><summary>Как оплатить заказ?</summary><div class="ans">Нажмите «Купить» на карточке товара и войдите в аккаунт. Мы откроем защищённую страницу оплаты Stripe, где можно заплатить банковской картой. Если вы закрыли страницу, заказ останется в разделе «Мои заказы», и его можно оплатить позже.</div></details>
+          <details class="q"><summary>Когда отправляют заказ?</summary><div class="ans">Физические товары отправляем в течение 1–2 рабочих дней после оплаты. Курсы открываются сразу, как только платёж подтверждён.</div></details>
+          <details class="q"><summary>Можно ли вернуть товар?</summary><div class="ans">Да. Неиспользованный товар в оригинальном виде можно вернуть в течение 14 дней. Напишите на support@devcraft.example, и мы подскажем, что делать дальше.</div></details>
+          <details class="q"><summary>Что умеет ассистент?</summary><div class="ans">Подбирает товары под бюджет, сравнивает их, рассказывает о характеристиках и показывает статус ваших заказов. Оформить и оплатить заказ он сам не может: оплату подтверждаете только вы, кнопкой.</div></details>
+          <details class="q"><summary>Безопасны ли мои данные?</summary><div class="ans">Пароли хранятся в виде защищённых хэшей, а данные карты принимает только Stripe. Ассистент видит лишь ваши собственные заказы.</div></details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-top">
+        <div>
+          <a class="logo" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 11 16 30 4 11z" fill="#7cc7a4"/><path d="M16 2 22 11 16 30 10 11z" fill="#fff" fill-opacity=".8"/></svg>Devcraft</a>
+          <p class="tagline">Внимание к деталям. Уважение к вашему времени.</p>
+        </div>
+        <div><h4>Магазин</h4><ul id="footer-cats"></ul></div>
+        <div><h4>Информация</h4><ul><li><a href="#about">О магазине</a></li><li><a href="#faq">Вопросы и ответы</a></li><li><a href="#assistant">ИИ-ассистент</a></li></ul></div>
+        <div><h4>Контакты</h4><ul><li>support@devcraft.example</li><li>Пн–Пт, 10:00–19:00</li></ul></div>
+      </div>
+      <div class="footer-bottom"><span>© 2026 Devcraft. Учебный проект: оплата работает в тестовом режиме Stripe.</span><span>Сделано с вниманием</span></div>
+    </div>
+  </footer>
+
+  <!-- Окно входа и регистрации -->
+  <div class="overlay" id="auth-modal" hidden>
+    <div class="modal modal--sm" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <button class="modal-close" type="button" data-close aria-label="Закрыть">×</button>
+      <div class="auth-tabs" role="tablist">
+        <button type="button" role="tab" id="tab-login" aria-selected="true">Вход</button>
+        <button type="button" role="tab" id="tab-register" aria-selected="false">Регистрация</button>
+      </div>
+      <h2 class="auth-title" id="auth-title">С возвращением</h2>
+      <p class="muted" id="auth-sub">Войдите, чтобы оформлять заказы и общаться с ассистентом.</p>
+      <form class="stack" id="login-form">
+        <label>Email<input class="field" id="login-email" type="email" required autocomplete="username"></label>
+        <label>Пароль<input class="field" id="login-password" type="password" required maxlength="128" autocomplete="current-password"></label>
+        <p class="form-error" id="login-error" role="alert"></p>
+        <button class="btn btn--block" type="submit">Войти</button>
+      </form>
+      <form class="stack" id="register-form" hidden>
+        <label>Имя<input class="field" id="reg-name" required maxlength="100" autocomplete="name"></label>
+        <label>Email<input class="field" id="reg-email" type="email" required autocomplete="username"></label>
+        <label>Пароль (от 10 символов)<input class="field" id="reg-password" type="password" required minlength="10" maxlength="128" autocomplete="new-password"></label>
+        <p class="form-error" id="register-error" role="alert"></p>
+        <button class="btn btn--block" type="submit">Создать аккаунт</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Карточка товара -->
+  <div class="overlay" id="product-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pm-title">
+      <button class="modal-close" type="button" data-close aria-label="Закрыть">×</button>
+      <div class="pm" id="pm"></div>
+    </div>
+  </div>
+
+  <!-- Корзина -->
+  <div class="overlay overlay--side" id="cart-modal" hidden>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="cart-title">
+      <div class="drawer-head"><h2 id="cart-title">Корзина</h2><button class="modal-close" type="button" data-close aria-label="Закрыть">×</button></div>
+      <div class="drawer-body" id="cart-lines"></div>
+      <div class="drawer-foot" id="cart-foot">
+        <div class="total-row"><span>Итого</span><strong class="price" id="cart-total"></strong></div>
+        <button class="btn btn--block" id="cart-checkout" type="button">Оформить и оплатить</button>
+        <button class="link-arrow" id="cart-clear" type="button">Очистить корзину</button>
+      </div>
     </aside>
   </div>
 
+  <!-- Чат -->
+  <button class="chat-launch" id="chat-launch" type="button" aria-label="Открыть чат с ассистентом">
+    <span class="pulse"></span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M9 11h.01M12 11h.01M15 11h.01"/></svg>
+    <span class="lbl">Спросить ассистента</span>
+  </button>
+  <section class="chat" id="chat" hidden aria-label="Чат с ассистентом">
+    <div class="chat-head">
+      <div class="ava"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></div>
+      <div class="grow"><h2>Ассистент Devcraft</h2><small>онлайн</small></div>
+      <button type="button" id="chat-new">Новый чат</button>
+      <button class="x" type="button" id="chat-close" aria-label="Свернуть чат">×</button>
+    </div>
+    <div class="chat-gate" id="chat-gate">
+      <h3>Войдите, чтобы начать</h3>
+      <p class="muted">Ассистент отвечает на вопросы о товарах и показывает ваши заказы, поэтому ему нужен ваш аккаунт.</p>
+      <button class="btn" type="button" id="chat-login">Войти или зарегистрироваться</button>
+    </div>
+    <div class="chat-log" id="chat-log" aria-live="polite" hidden></div>
+    <div class="chips" id="chat-chips" hidden></div>
+    <form class="chat-form" id="chat-form" hidden>
+      <input class="field" id="chat-input" placeholder="Например: подарок до 30 долларов" required maxlength="1000" autocomplete="off" aria-label="Сообщение ассистенту">
+      <button class="chat-send" id="chat-send" aria-label="Отправить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    </form>
+  </section>
+
+  <div class="toasts" id="toasts" aria-live="assertive"></div>
+
+  <script src="/static/js/art.js"></script>
   <script src="/static/js/common.js"></script>
   <script src="/static/js/app.js"></script>
   <script src="/static/js/chat.js"></script>

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.models import Order, Product, User
+from app.models import Order, OrderItem, Product, User
 from app.schemas import CheckoutCreate, CheckoutOut
 from app.services.payments import apply_checkout_event
 from app.services.stripe_service import (
@@ -23,20 +23,14 @@ log = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api", tags=["checkout"])
 
 
-@router.post("/checkout", response_model=CheckoutOut)
-def checkout(data: CheckoutCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    # Пользователь берётся из сессии (cookie), а не из тела запроса: заказать "за другого" нельзя
-    product = db.get(Product, data.product_id)
-    if not product:
-        raise HTTPException(404, "Товар не найден")
-
-    # 1. Сначала сохраняем заказ в статусе pending
+def start_checkout(db: Session, user: User, lines: list[tuple[Product, int]]) -> CheckoutOut:
+    """Создаёт заказ из позиций (товар, количество) и платёжную страницу Stripe. Общая часть «Купить сразу» и корзины."""
+    # 1. Сначала сохраняем заказ в статусе pending. Цены берём из базы, а не от клиента
     order = Order(
         user_id=user.id,
-        product=product,
-        quantity=data.quantity,
-        amount_cents=product.price_cents * data.quantity,
+        amount_cents=sum(p.price_cents * qty for p, qty in lines),
         currency=settings.currency.lower(),
+        items=[OrderItem(product_id=p.id, quantity=qty, unit_price_cents=p.price_cents) for p, qty in lines],
     )
     db.add(order)
     db.commit()
@@ -59,6 +53,15 @@ def checkout(data: CheckoutCreate, user: User = Depends(get_current_user), db: S
     order.stripe_session_id = session.id
     db.commit()
     return CheckoutOut(order_id=order.id, checkout_url=session.url)
+
+
+@router.post("/checkout", response_model=CheckoutOut)
+def checkout(data: CheckoutCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """«Купить сразу»: один товар в обход корзины. Пользователь берётся из сессии, а не из тела запроса."""
+    product = db.get(Product, data.product_id)
+    if not product or not product.is_active:
+        raise HTTPException(404, "Товар не найден")
+    return start_checkout(db, user, [(product, data.quantity)])
 
 
 @router.post("/orders/{order_id}/pay", response_model=CheckoutOut)

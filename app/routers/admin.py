@@ -1,9 +1,13 @@
 """Действия администратора. Здесь живёт генерация описаний товаров через LLM."""
 
 import logging
+import math
+import re
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -12,9 +16,9 @@ from app.core.database import get_async_db, get_db
 from app.core.deps import require_admin, require_admin_async
 from app.routers.llm_errors import llm_http_errors
 from app.services.llm import PROMPT_VERSION, DescriptionDraft, generate_description
-from app.models import Product, User
+from app.models import Category, Product, User
 from app.core.ratelimit import SlidingWindowLimiter
-from app.schemas import ProductOut
+from app.schemas import AdminProductOut, AdminProductPage, ProductUpdate, CategoryCreate, CategoryOut, ProductCreate, ProductOut
 
 log = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -25,10 +29,6 @@ llm_limiter = SlidingWindowLimiter("admin_llm", limit=settings.llm_requests_per_
 
 class DraftRequest(BaseModel):
     hints: str = Field(default="", max_length=500, description="Пожелания редактора, например: упор на подарок")
-
-
-class ProductDescriptionUpdate(BaseModel):
-    description: str = Field(min_length=1, max_length=2000)
 
 
 @router.post("/products/{product_id}/description-draft", response_model=DescriptionDraft)
@@ -67,17 +67,135 @@ async def description_draft(
         )
 
 
-@router.patch("/products/{product_id}", response_model=ProductOut)
-def update_description(
-    product_id: int,
-    data: ProductDescriptionUpdate,
+def admin_out(p: Product) -> AdminProductOut:
+    return AdminProductOut.model_validate(p).model_copy(update={"currency": settings.currency})
+
+
+@router.get("/products", response_model=AdminProductPage)
+def admin_products(
+    category: str | None = Query(default=None, max_length=50),
+    q: str | None = Query(default=None, max_length=100),
+    page: int = Query(default=1, ge=1, le=100_000),
+    page_size: int = Query(default=50, ge=1, le=50),
     _: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """Сохраняет описание, которое администратор одобрил (в том числе черновик от LLM)."""
+    """Все товары, в том числе скрытые (на витрине их нет, поэтому вернуть их можно только отсюда)."""
+    query = select(Product)
+    if category:
+        query = query.where(Product.category == category)
+    if q:
+        query = query.where(Product.name.icontains(q, autoescape=True) | Product.description.icontains(q, autoescape=True))
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    pages = max(1, math.ceil(total / page_size))
+    page = min(page, pages)
+    items = db.scalars(query.order_by(Product.name, Product.id).offset((page - 1) * page_size).limit(page_size))
+    return AdminProductPage(items=[admin_out(p) for p in items], total=total, page=page, pages=pages)
+
+
+@router.patch("/products/{product_id}", response_model=AdminProductOut)
+def update_product(
+    product_id: int,
+    data: ProductUpdate,
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Правит товар. Цены в уже оформленных заказах не меняются: позиция заказа хранит цену на момент покупки."""
     product = db.get(Product, product_id)
     if not product:
         raise HTTPException(404, "Товар не найден")
-    product.description = data.description.strip()
-    db.commit()
+    changes = data.model_dump(exclude_unset=True)
+
+    if "name" in changes:
+        name = changes["name"].strip()
+        if not name:
+            raise HTTPException(422, "Название не может быть пустым")
+        clash = db.scalar(select(Product.id).where(func.lower(Product.name) == name.lower(), Product.id != product.id))
+        if clash:
+            raise HTTPException(409, "Товар с таким названием уже есть")
+        changes["name"] = name
+    if "category" in changes and not db.scalar(select(Category.id).where(Category.name == changes["category"])):
+        raise HTTPException(404, "Категория не найдена")
+    if "description" in changes:
+        changes["description"] = changes["description"].strip()
+    # None для обязательных полей (прислали null) пропускаем: колонки не допускают NULL
+    for field, value in changes.items():
+        if value is not None:
+            setattr(product, field, value)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Товар с таким названием уже есть")
+    log.info("Товар %s изменён: %s", product.id, ", ".join(changes))
+    return admin_out(product)
+
+
+# --- Категории каталога ---
+
+_TRANSLIT = dict(zip(
+    "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+    ["a", "b", "v", "g", "d", "e", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t", "u", "f",
+     "h", "ts", "ch", "sh", "sch", "", "y", "", "e", "yu", "ya"],
+))
+
+
+def make_slug(name: str) -> str:
+    """«Наборы для дома» -> «nabory-dlya-doma»: латиница, цифры и дефисы."""
+    out = "".join(_TRANSLIT.get(ch, ch) for ch in name.lower())
+    return re.sub(r"[^a-z0-9]+", "-", out).strip("-")[:60]
+
+
+@router.get("/categories", response_model=list[CategoryOut])
+def admin_categories(_: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Все категории, в том числе пустые (витрина пустые не показывает)."""
+    counts = dict(db.execute(select(Product.category, func.count()).group_by(Product.category)).all())
+    return [
+        CategoryOut(name=c.name, count=counts.get(c.name, 0), slug=c.slug, tagline=c.tagline,
+                    description=c.description, icon=c.icon)
+        for c in db.scalars(select(Category).order_by(Category.sort_order, Category.name))
+    ]
+
+
+@router.post("/categories", response_model=CategoryOut, status_code=201)
+def create_category(data: CategoryCreate, _: User = Depends(require_admin), db: Session = Depends(get_db)):
+    name = data.name.strip()
+    slug = make_slug(name)
+    if not name or not slug:
+        raise HTTPException(422, "Название должно содержать буквы или цифры")
+    # Без учёта регистра: «Книги» и «книги» это одна категория
+    if db.scalar(select(Category.id).where(func.lower(Category.name) == name.lower())):
+        raise HTTPException(409, "Категория с таким названием уже есть")
+    last = db.scalar(select(func.max(Category.sort_order))) or 0
+    category = Category(name=name, slug=slug, tagline=data.tagline.strip(), description=data.description.strip(),
+                        icon=data.icon, sort_order=last + 10)
+    db.add(category)
+    try:
+        db.commit()
+    except IntegrityError:  # одновременное создание или совпавший slug («A b» и «A-b»)
+        db.rollback()
+        raise HTTPException(409, "Категория с таким названием или адресом уже есть")
+    log.info("Создана категория %r (slug %s)", name, slug)
+    return CategoryOut(name=name, count=0, slug=slug, tagline=category.tagline, description=category.description, icon=category.icon)
+
+
+@router.post("/products", response_model=ProductOut, status_code=201)
+def create_product(data: ProductCreate, _: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Добавляет товар в существующую категорию. Сразу виден на витрине."""
+    name = data.name.strip()
+    if not name:
+        raise HTTPException(422, "Название не может быть пустым")
+    if not db.scalar(select(Category.id).where(Category.name == data.category)):
+        raise HTTPException(404, "Категория не найдена")
+    if db.scalar(select(Product.id).where(func.lower(Product.name) == name.lower())):
+        raise HTTPException(409, "Товар с таким названием уже есть")
+    product = Product(name=name, description=data.description.strip(), price_cents=data.price_cents,
+                      category=data.category, icon=data.icon, hue=data.hue, featured=data.featured, specs=[])
+    db.add(product)
+    try:
+        db.commit()
+    except IntegrityError:  # одновременное создание двух товаров с одним названием
+        db.rollback()
+        raise HTTPException(409, "Товар с таким названием уже есть")
+    log.info("Создан товар %r в категории %r", name, data.category)
     return ProductOut.model_validate(product).model_copy(update={"currency": settings.currency})

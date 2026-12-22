@@ -25,23 +25,25 @@ def find_order_for_session(db: Session, session: dict) -> Order | None:
     return db.scalar(query.where(Order.id == int(ref), Order.stripe_session_id.is_(None)))
 
 
-def apply_checkout_event(db: Session, event_type: str, session: dict) -> None:
-    """Идемпотентна: Stripe может прислать одно событие несколько раз и не по порядку."""
+def apply_checkout_event(db: Session, event_type: str, session: dict) -> Order | None:
+    """Идемпотентна: Stripe может прислать одно событие несколько раз и не по порядку.
+
+    Возвращает заказ, только если он ЭТИМ вызовом стал оплаченным (для передачи в CRM), иначе None."""
     order = find_order_for_session(db, session)
     if order is None:
         log.warning("Stripe %s: заказ для сессии %s не найден", event_type, session["id"])
-        return
+        return None
 
     if order.status == "paid":
-        return  # уже оплачен, повторное или запоздавшее событие ничего не меняет
+        return None  # уже оплачен, повторное или запоздавшее событие ничего не меняет
 
     if event_type in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
         # completed ещё не значит "деньги получены": у отложенных способов будет unpaid
         if session.get("payment_status") != "paid":
-            return
+            return None
         if session.get("amount_total") != order.amount_cents or session.get("currency") != order.currency:
             log.error("Заказ %s: сумма или валюта в Stripe не совпадает с заказом", order.id)
-            return
+            return None
         order.status = "paid"
         order.paid_at = func.now()
         order.stripe_session_id = session["id"]
@@ -55,3 +57,4 @@ def apply_checkout_event(db: Session, event_type: str, session: dict) -> None:
 
     db.commit()
     log.info("Заказ %s -> %s (%s)", order.id, order.status, event_type)
+    return order if order.status == "paid" else None

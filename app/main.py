@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.core import redis_state
 from app.core.config import BASE_DIR, settings
-from app.routers import admin, auth, chat, checkout, orders, products, webhooks
+from app.routers import admin, auth, cart, chat, checkout, orders, products, webhooks
 from app.services.retention import run_cleanup
 
 STATIC_DIR = BASE_DIR / "static"
@@ -79,7 +79,7 @@ async def security_layer(request: Request, call_next):
         response.headers["Strict-Transport-Security"] = "max-age=31536000"  # только HTTPS
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"  # ответы API (заказы) не кэшируются
-    elif request.url.path.startswith("/static/") or request.url.path in ("/", "/success", "/cancel"):
+    elif request.url.path.startswith("/static/") or request.url.path in ("/", "/success", "/cancel", "/admin"):
         # Без этого заголовка браузер по Last-Modified сам решает, сколько хранить файл, и после правки может
         # неделю показывать старый chat.js вместе с новым common.js. no-cache: каждый раз спросить сервер
         # (ETag), а если файл не менялся, получить короткий ответ 304 без тела.
@@ -90,6 +90,7 @@ async def security_layer(request: Request, call_next):
 app.include_router(auth.router)
 app.include_router(products.router)
 app.include_router(orders.router)
+app.include_router(cart.router)
 app.include_router(checkout.router)
 app.include_router(webhooks.router)
 app.include_router(chat.router)
@@ -117,3 +118,9 @@ def success():
 @app.get("/cancel", include_in_schema=False)
 def cancel():
     return FileResponse(STATIC_DIR / "pages" / "cancel.html")
+
+
+@app.get("/admin", include_in_schema=False)
+def admin_page():
+    # Саму страницу отдаём всем: данные и действия защищены на сервере (require_admin), страница без прав пуста
+    return FileResponse(STATIC_DIR / "pages" / "admin.html")
