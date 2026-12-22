@@ -12,8 +12,8 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models import Order, OrderItem, Product, User
 from app.schemas import CheckoutCreate, CheckoutOut
-from app.services.payments import apply_checkout_event
-from app.services.stripe_service import (
+from app.integrations.stripe.events import apply_checkout_event
+from app.integrations.stripe.client import (
     StripeNotConfigured,
     create_checkout_session,
     retrieve_checkout_session,

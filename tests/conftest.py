@@ -40,7 +40,8 @@ def clean(schema):
     from app.routers.wholesale import by_ip
 
     with engine.begin() as c:
-        c.execute(text("TRUNCATE wholesale_request, wholesale_request_item RESTART IDENTITY CASCADE"))
+        # users каскадом очищает заказы, корзины, сессии и диалоги; каталог (product) остаётся
+        c.execute(text("TRUNCATE wholesale_request, wholesale_request_item, users RESTART IDENTITY CASCADE"))
         c.execute(text("UPDATE product SET is_active = true"))
     by_ip.clear("testclient")
     yield

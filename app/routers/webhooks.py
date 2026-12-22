@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.services import odoo
-from app.services.payments import apply_checkout_event
+from app.integrations.stripe.events import apply_checkout_event
 
 log = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api", tags=["webhooks"])
