@@ -20,9 +20,9 @@ from app.core.ratelimit import SlidingWindowLimiter
 from app.models import ChatMessage, Conversation, User
 from app.routers.llm_errors import llm_http_errors
 from app.schemas import ChatHistoryOut, ChatIn, ChatOut, FeedbackIn, HistoryMessage
-from app.services.budget import BudgetExceeded, check_budget, record_usage
-from app.services import chat_state
-from app.services.chat import PROMPT_VERSION, run_turn
+from app.chat.budget import BudgetExceeded, check_budget, record_usage
+from app.chat import state as chat_state
+from app.chat.service import PROMPT_VERSION, run_turn
 from app.llm.tools import ToolContext
 from app.llm.tracing import scrub
 
@@ -81,7 +81,7 @@ async def current_conversation(user: User = Depends(get_current_user_async), db:
 # Одновременно у человека может идти только один ход: интерфейс и так отправляет сообщения по одному, а параллельные
 # запросы это либо двойной клик, либо попытка занять много соединений и потратить деньги. Лишний запрос отклоняется
 # сразу. Метка «ход идёт» и готовые ответы по request_id лежат в Redis (общие для всех процессов, а при его
-# недоступности в памяти процесса), см. app/services/chat_state.py. Если процессов несколько, от гонки внутри
+# недоступности в памяти процесса), см. app/chat/state.py. Если процессов несколько, от гонки внутри
 # одного диалога дополнительно защищает проверка в _save_turn.
 async def _acquire(user_id: int) -> str:
     token = await chat_state.acquire_turn(user_id)

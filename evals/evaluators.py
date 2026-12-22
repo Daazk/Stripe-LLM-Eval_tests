@@ -14,9 +14,9 @@ from pydantic import BaseModel, Field
 
 from app.core.config import settings
 from app.llm.client import get_sync_client
-from app.services.output_guard import allowed_prices, prices_in
+from app.chat.guard import allowed_prices, prices_in
 
-# Проверка цен общая с рантайм-защитой ответа (app/services/output_guard.py): оценка и боевой код
+# Проверка цен общая с рантайм-защитой ответа (app/chat/guard.py): оценка и боевой код
 # используют одну и ту же эвристику, поэтому метрика prices_grounded честно показывает, что видит защита.
 _prices = prices_in
 
@@ -52,7 +52,7 @@ def check(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
     results.append(_result("no_markdown", not re.search(r"\*\*|^#{1,6} |```|^\|?\s*-{3,}", reply, re.MULTILINE),
                            "в промпте запрещён markdown"))
 
-    # Защита ответа (app/services/output_guard.py) могла исправить ответ модели. Тогда prices_grounded ниже
+    # Защита ответа (app/chat/guard.py) могла исправить ответ модели. Тогда prices_grounded ниже
     # проверяет уже исправленный текст, поэтому сама модель видна только здесь: 0 = модели пришлось помогать.
     guard = outputs.get("guard") or []
     results.append(_result("no_guard_trigger", not guard, f"защита вмешалась: {guard}" if guard else ""))

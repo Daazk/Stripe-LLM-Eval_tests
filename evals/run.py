@@ -23,7 +23,7 @@ from sqlalchemy import func, select
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.models import Order
-from app.services import chat as chat_service
+from app.chat import service as chat_service
 from app.llm.client import make_client
 from app.llm.tools import ToolContext
 from evals.evaluators import check, judge_behavior

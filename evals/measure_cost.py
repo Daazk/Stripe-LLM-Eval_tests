@@ -8,7 +8,7 @@ import asyncio, logging, re, time
 from sqlalchemy import select
 from app.core.database import AsyncSessionLocal
 from app.models import User
-from app.services import chat as chat_service
+from app.chat import service as chat_service
 from app.llm.tools import ToolContext
 from app.llm.client import make_client
 

@@ -145,7 +145,7 @@ class ToolContext:
     user_id: int
     # Действия для интерфейса (кнопки). Заполняются только кодом инструментов, а не текстом модели
     actions: list[dict] = field(default_factory=list)
-    # Сколько «условных токенов» (app/services/budget.py) израсходовал ход; считает цикл в chat.py
+    # Сколько «условных токенов» (app/chat/budget.py) израсходовал ход; считает цикл в chat.py
     units: float = 0.0
 
 
