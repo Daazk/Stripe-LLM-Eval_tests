@@ -25,7 +25,7 @@ def stripe_ok(monkeypatch):
         calls.append((order.id, email))
         return SimpleNamespace(id=f"cs_new_{len(calls)}", url="https://stripe.test/pay")
 
-    monkeypatch.setattr("app.api.checkout.create_checkout_session", create)
+    monkeypatch.setattr("app.services.checkout.create_checkout_session", create)
     return calls
 
 
@@ -74,7 +74,7 @@ def test_stripe_not_configured_marks_order_failed(monkeypatch):
     def boom(order, email):
         raise StripeNotConfigured("нет ключа")
 
-    monkeypatch.setattr("app.api.checkout.create_checkout_session", boom)
+    monkeypatch.setattr("app.services.checkout.create_checkout_session", boom)
     _, cookies = make_user()
     r = client.post("/api/checkout", json={"product_id": product().id, "quantity": 1}, cookies=cookies)
     assert r.status_code == 500
@@ -86,7 +86,7 @@ def test_stripe_error_gives_502_and_failed_order(monkeypatch):
     def boom(order, email):
         raise stripe.APIConnectionError("down")
 
-    monkeypatch.setattr("app.api.checkout.create_checkout_session", boom)
+    monkeypatch.setattr("app.services.checkout.create_checkout_session", boom)
     _, cookies = make_user()
     r = client.post("/api/checkout", json={"product_id": product().id, "quantity": 1}, cookies=cookies)
     assert r.status_code == 502
@@ -116,7 +116,7 @@ def test_pay_non_pending_order_is_409(stripe_ok):
 def test_pay_reuses_open_session(monkeypatch, stripe_ok):
     uid, cookies = make_user()
     oid = make_order(uid)
-    monkeypatch.setattr("app.api.checkout.retrieve_checkout_session", lambda sid: fake_session("open", oid))
+    monkeypatch.setattr("app.services.checkout.retrieve_checkout_session", lambda sid: fake_session("open", oid))
     r = client.post(f"/api/orders/{oid}/pay", cookies=cookies)
     assert r.status_code == 200 and r.json()["checkout_url"] == "https://stripe.test/existing" and stripe_ok == []
 
@@ -124,7 +124,7 @@ def test_pay_reuses_open_session(monkeypatch, stripe_ok):
 def test_pay_creates_new_session_when_expired(monkeypatch, stripe_ok):
     uid, cookies = make_user()
     oid = make_order(uid)
-    monkeypatch.setattr("app.api.checkout.retrieve_checkout_session", lambda sid: fake_session("expired", oid))
+    monkeypatch.setattr("app.services.checkout.retrieve_checkout_session", lambda sid: fake_session("expired", oid))
     r = client.post(f"/api/orders/{oid}/pay", cookies=cookies)
     assert r.status_code == 200 and len(stripe_ok) == 1 and get_order(oid).stripe_session_id == "cs_new_1"
 
@@ -133,7 +133,7 @@ def test_pay_already_completed_does_not_charge_twice(monkeypatch, stripe_ok):
     """Покупатель уже заплатил, webhook не дошёл: новую сессию создавать нельзя, заказ подтверждается по данным Stripe."""
     uid, cookies = make_user()
     oid = make_order(uid)
-    monkeypatch.setattr("app.api.checkout.retrieve_checkout_session", lambda sid: fake_session("complete", oid))
+    monkeypatch.setattr("app.services.checkout.retrieve_checkout_session", lambda sid: fake_session("complete", oid))
     r = client.post(f"/api/orders/{oid}/pay", cookies=cookies)
     assert r.status_code == 409 and stripe_ok == []
     assert get_order(oid).status == "paid"

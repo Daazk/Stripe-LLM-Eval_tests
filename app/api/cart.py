@@ -9,7 +9,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.api.deps import get_current_user
 from app.models import CartItem, Product, User
-from app.api.checkout import start_checkout
+from app.services.checkout import start_checkout
 from app.schemas import CartAdd, CartLineOut, CartOut, CartSet, CheckoutOut
 
 router = APIRouter(prefix="/api/cart", tags=["cart"])
