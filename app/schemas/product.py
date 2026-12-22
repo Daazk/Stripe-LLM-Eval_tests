@@ -6,6 +6,7 @@ class ProductOut(BaseModel):
 
     id: int
     name: str
+    sku: str | None = None
     description: str
     price_cents: int
     category: str = "Прочее"

@@ -267,9 +267,49 @@
       <div class="drawer-foot" id="cart-foot">
         <div class="total-row"><span>Итого</span><strong class="price" id="cart-total"></strong></div>
         <button class="btn btn--block" id="cart-checkout" type="button">Оформить и оплатить</button>
+        <button class="btn btn--block btn--ghost" id="cart-wholesale" type="button">Купить оптом</button>
         <button class="link-arrow" id="cart-clear" type="button">Очистить корзину</button>
       </div>
     </aside>
+  </div>
+
+  <!-- Оптовая заявка: без оплаты, менеджер подготовит предложение -->
+  <div class="overlay" id="ws-modal" hidden>
+    <div class="modal modal--ws" role="dialog" aria-modal="true" aria-labelledby="ws-title">
+      <button class="modal-close" type="button" data-close aria-label="Закрыть">×</button>
+      <div id="ws-done" hidden>
+        <h2 class="auth-title" id="ws-done-title">Заявка принята</h2>
+        <p class="ws-number" id="ws-done-number"></p>
+        <p class="muted">Менеджер подготовит предложение и свяжется с вами по указанным контактам. Оплата не требуется.</p>
+        <button class="btn" type="button" data-close>Закрыть</button>
+      </div>
+      <form id="ws-form" class="ws-form" novalidate>
+        <h2 class="auth-title" id="ws-title">Купить оптом</h2>
+        <p class="muted" id="ws-sub"></p>
+
+        <h3 class="ws-h">Товары</h3>
+        <div class="ws-search">
+          <input class="field" id="ws-search" type="search" placeholder="Найти товар по названию" autocomplete="off" maxlength="100" aria-label="Поиск товара" aria-controls="ws-results">
+          <div class="ws-results" id="ws-results" hidden role="listbox"></div>
+        </div>
+        <div class="ws-lines" id="ws-lines" aria-live="polite"></div>
+        <div class="ws-total" id="ws-total"></div>
+
+        <h3 class="ws-h">Контакты</h3>
+        <div class="ws-grid stack">
+          <label>Имя<input class="field" id="ws-name" maxlength="100" autocomplete="name" required></label>
+          <label>Компания (необязательно)<input class="field" id="ws-company" maxlength="150" autocomplete="organization"></label>
+          <label>Email<input class="field" id="ws-email" type="email" maxlength="254" autocomplete="email" inputmode="email" required></label>
+          <label>Телефон<input class="field" id="ws-phone" type="tel" maxlength="30" autocomplete="tel" inputmode="tel" placeholder="+7 900 123-45-67" required></label>
+        </div>
+        <div class="stack"><label>Комментарий<textarea class="field ws-comment" id="ws-comment" rows="3" maxlength="2000" placeholder="Сроки, доставка, особые условия"></textarea></label></div>
+        <!-- Ловушка для ботов: людям не видна -->
+        <div class="ws-trap" aria-hidden="true"><label>Сайт<input id="ws-website" tabindex="-1" autocomplete="off"></label></div>
+        <label class="ws-consent"><input type="checkbox" id="ws-consent"><span>Согласен на обработку персональных данных для подготовки коммерческого предложения</span></label>
+        <p class="form-error" id="ws-error" role="alert"></p>
+        <button class="btn btn--block" id="ws-submit" type="submit">Отправить заявку</button>
+      </form>
+    </div>
   </div>
 
   <!-- Чат -->
@@ -303,6 +343,7 @@
   <script src="/static/js/art.js"></script>
   <script src="/static/js/common.js"></script>
   <script src="/static/js/app.js"></script>
+  <script src="/static/js/wholesale.js"></script>
   <script src="/static/js/chat.js"></script>
 </body>
 </html>

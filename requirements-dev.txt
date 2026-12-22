@@ -1,0 +1,3 @@
+# Для тестов (pip install -r requirements-dev.txt): см. docs/wholesale.md
+-r requirements.txt
+pytest==9.2.0

@@ -48,6 +48,28 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  # Брокер Celery для оптовых заявок. Отдельный от redis выше: тот намеренно без записи на диск и с вытеснением,
+  # а очередь задач должна переживать перезапуск (AOF). Заявки и так хранятся в Postgres, брокер только доставляет id.
+  redis-broker:
+    image: redis:7-alpine
+    restart: unless-stopped
+    user: redis
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command: >
+      sh -c 'exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes --appendfsync everysec
+      --maxmemory 128mb --maxmemory-policy noeviction'
+    volumes:
+      - broker-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   migrate:
     build: .
     restart: "no"
@@ -80,6 +102,7 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       # Odoo: пусто в ODOO_URL = интеграция выключена. Внутри сети compose Odoo доступен по имени сервиса
       ODOO_URL: ${ODOO_URL-http://odoo:8069}
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD}@redis-broker:6379/0
     depends_on:
       db:
         condition: service_healthy
@@ -98,6 +121,60 @@ services:
       - ./evals:/srv/evals:ro
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /srv/app
     # Ужесточение контейнера
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Celery worker: отправляет оптовые заявки в Odoo (docs/wholesale.md). Те же образ и код, что у api.
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment: &celery-env
+      DATABASE_URL: postgresql+psycopg://stripe_runtime:${APP_DB_PASSWORD}@db:5432/stripe_shop
+      POSTGRES_PASSWORD: ""
+      ODOO_DB_PASSWORD: ""
+      # Платёжные ключи фоновым задачам не нужны
+      STRIPE_SECRET_KEY: ""
+      STRIPE_WEBHOOK_SECRET: ""
+      ANTHROPIC_API_KEY: ""
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      ODOO_URL: ${ODOO_URL-http://odoo:8069}
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD}@redis-broker:6379/0
+    depends_on: &celery-deps
+      db:
+        condition: service_healthy
+      redis-broker:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./app:/srv/app:ro
+    command: celery -A app.worker.celery_app worker -l info --concurrency 2
+    # HEALTHCHECK из Dockerfile проверяет http-порт api, а у worker и beat его нет
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.worker.celery_app inspect ping -d celery@$$HOSTNAME -t 5 | grep -q pong"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Celery beat: раз в wholesale_sweep_seconds переставляет в очередь зависшие заявки. Должен быть РОВНО ОДИН.
+  beat:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment: *celery-env
+    depends_on: *celery-deps
+    volumes:
+      - ./app:/srv/app:ro
+    command: celery -A app.worker.celery_app beat -l info -s /tmp/celerybeat-schedule --pidfile=
+    healthcheck:
+      disable: true
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -154,7 +231,7 @@ services:
         if PGPASSWORD="$$PASSWORD" psql -h odoo-db -U odoo -lqt | cut -d'|' -f1 | grep -qw odoo; then
           echo "База odoo уже есть, пропускаю"; exit 0
         fi
-        odoo -d odoo -i base,crm,contacts --without-demo=all --stop-after-init \
+        odoo -d odoo -i base,crm,contacts,sale_management,sale_crm --without-demo=all --stop-after-init \
           --db_host odoo-db --db_user odoo --db_password "$$PASSWORD"
         printf '%s\n' \
           "env.ref('base.user_admin').password = __import__('os').environ['ODOO_ADMIN_PASSWORD']" \
@@ -188,5 +265,6 @@ services:
 
 volumes:
   pgdata:
+  broker-data:
   odoo-pgdata:
   odoo-data:

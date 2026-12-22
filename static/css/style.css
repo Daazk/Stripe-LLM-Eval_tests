@@ -474,3 +474,41 @@ body.lock { overflow: hidden; }
 .admin-item .adm-label .field { width: 100%; }
 .adm-flag { flex-direction: row; align-items: center; gap: 6px; flex: 0 0 auto !important; min-width: 0 !important; }
 .admin-item.is-hidden { opacity: .6; border-style: dashed; }
+
+/* --- Оптовая заявка ----------------------------------------------------------------------- */
+.modal--ws { width: min(720px, 100%); padding: 36px 32px 30px; }
+.modal--ws .modal-close { right: 14px; top: 14px; }
+.ws-h { font-family: var(--sans); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 22px 0 10px; }
+.ws-search { position: relative; }
+.ws-search .field { width: 100%; border-radius: 14px; }
+.ws-results { position: absolute; z-index: 6; left: 0; right: 0; top: calc(100% + 6px); max-height: 280px; overflow-y: auto; background: var(--paper); border: 1.5px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-lg); }
+.ws-result { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 12px 16px; border: 0; background: none; border-bottom: 1px solid var(--line); }
+.ws-result:last-child { border-bottom: 0; }
+.ws-result:hover, .ws-result:focus-visible { background: var(--mint); outline: none; }
+.ws-result small { white-space: nowrap; }
+.ws-none, .ws-empty { padding: 14px 16px; margin: 0; }
+.ws-lines { margin-top: 10px; }
+.ws-line { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.ws-line-name { display: grid; gap: 2px; min-width: 0; }
+.ws-line-name strong { font-size: 15px; overflow-wrap: anywhere; }
+.ws-line-ctl { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.ws-qty { width: 96px; border-radius: 12px; text-align: center; padding: 8px 10px; }
+.ws-line .sum { min-width: 84px; text-align: right; font-family: var(--serif); font-size: 20px; font-weight: 600; font-variant-numeric: lining-nums; }
+.ws-total { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 0 0; font-weight: 600; }
+.ws-short { color: var(--danger); }
+.ws-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+.ws-comment { resize: vertical; min-height: 76px; }
+.ws-consent { display: flex; gap: 10px; align-items: flex-start; margin: 16px 0 6px; font-size: 14px; }
+.ws-consent input { margin-top: 3px; width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--green); }
+.ws-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.ws-number { font-family: var(--serif); font-size: 30px; margin: 8px 0 14px; }
+#ws-error:empty { display: none; }
+#cart-wholesale { margin-top: 10px; }
+@media (max-width: 640px) {
+  .modal--ws { padding: 56px 16px 22px; border-radius: 20px; }
+  .ws-grid { grid-template-columns: 1fr; }
+  .ws-line { flex-direction: column; align-items: stretch; gap: 8px; }
+  .ws-line-ctl { justify-content: space-between; }
+  /* 16px: иначе iOS Safari приближает страницу при фокусе на поле */
+  .modal--ws .field { font-size: 16px; }
+}

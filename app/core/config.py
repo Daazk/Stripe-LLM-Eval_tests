@@ -29,6 +29,22 @@ class Settings(BaseSettings):
     odoo_login: str = "admin"
     odoo_admin_password: str = ""
 
+    # --- Оптовые заявки (docs/wholesale.md) ---
+    # Брокер Celery. Пусто = задачи не ставятся в очередь: заявки остаются pending до запуска worker/beat
+    celery_broker_url: str = ""
+    wholesale_min_total_quantity: int = 20  # минимальный объём заявки в штуках (сумма по всем строкам)
+    wholesale_max_line_quantity: int = 10_000  # потолок количества в одной строке
+    wholesale_max_lines: int = 50  # разных товаров в одной заявке
+    wholesale_requests_per_hour_per_ip: int = 5  # заявок в час с одного IP
+    wholesale_dedupe_minutes: int = 10  # одинаковая заявка (email + состав) в этом окне считается повтором
+    wholesale_max_attempts: int = 10  # попыток отправки в Odoo, потом статус failed
+    wholesale_backoff_base_seconds: int = 15  # пауза перед повтором: base * 2^(попытка-1), с jitter
+    wholesale_backoff_cap_seconds: int = 900  # потолок паузы (15 минут)
+    wholesale_lease_seconds: int = 300  # сколько заявка «принадлежит» одному воркеру, потом её можно перехватить
+    wholesale_sweep_seconds: int = 30  # как часто beat ищет зависшие заявки
+    # Нет товара с таким артикулом в Odoo: создать его из каталога магазина (False: ошибка данных, failed)
+    wholesale_autocreate_products: bool = True
+
     # --- Авторизация ---
     session_cookie: str = "session"
     session_ttl_hours: int = 24 * 7

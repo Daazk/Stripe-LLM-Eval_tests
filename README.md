@@ -32,7 +32,8 @@ test/
 │       ├── webhooks.py       Webhook Stripe
 │       ├── chat.py           Чат-ассистент и оценки 👍/👎
 │       ├── llm_errors.py     Перевод ошибок LLM в HTTP-ответы
-│       └── admin.py          Админ: описания товаров через LLM
+│       ├── admin.py          Админ: описания товаров через LLM
+│       └── wholesale.py      Оптовые заявки (форма -> Celery -> Odoo), см. docs/wholesale.md
 ├── alembic/                  Миграции БД (versions/0001 базовая схема, 0002 индексы поиска)
 ├── docs/                     redis.md (Redis простыми словами), chat-cost.md (стоимость хода), evals.md, agent-integration.md, stripe_report.md
 ├── db/                       schema.sql (базовая схема 0001), init/ (роль рантайма), create_db.sql
@@ -67,6 +68,7 @@ docker compose up --build
 | `migrate` | Одноразовый: `alembic upgrade head` от имени владельца БД `stripe_app` (создаёт и меняет таблицы, индексы), потом завершается |
 | `api` | FastAPI. Работает под ролью `stripe_runtime`: только SELECT/INSERT/UPDATE/DELETE, без права менять схему, и не знает пароль владельца. Стартует после успешной `migrate` |
 | `stripe` | Stripe CLI: пересылает webhook в `api` по внутренней сети |
+| `redis-broker`, `worker`, `beat` | Оптовые заявки: брокер Celery (с записью на диск), исполнитель и планировщик. Подробно: [docs/wholesale.md](docs/wholesale.md) |
 
 - `whsec_...` для `.env` покажет `docker compose logs stripe` (строка «Your webhook signing secret is…»). После изменения `.env`: `docker compose up -d`.
 - Порт 8000 занят? Задайте `API_PORT=8002` и `BASE_URL=http://localhost:8002` в `.env`.

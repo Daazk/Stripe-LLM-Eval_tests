@@ -157,6 +157,8 @@ function openProduct(p) {
   add.onclick = () => addToCart(p, qty, add);
   const buy = el("button", { className: "btn btn--ghost", type: "button", textContent: "Купить сразу" });
   buy.onclick = () => startBuy(p, qty, buy);
+  const bulk = el("button", { className: "btn btn--ghost", type: "button", textContent: "Купить оптом" });
+  bulk.onclick = () => { closeModal($("product-modal")); openWholesale([{ product: p, quantity: qty }]); };
   const specs = el("dl", { className: "specs" },
     ...(p.specs || []).map(([k, v]) => el("div", {}, el("dt", { textContent: k }), el("dd", { textContent: v }))));
   $("pm").replaceChildren(
@@ -167,7 +169,7 @@ function openProduct(p) {
       el("span", { className: "price", textContent: money(p.price_cents, p.currency) }),
       el("p", { textContent: p.description }),
       specs,
-      el("div", { className: "buy-row" }, el("div", { className: "qty" }, minus, output, plus), add, buy)));
+      el("div", { className: "buy-row" }, el("div", { className: "qty" }, minus, output, plus), add, buy, bulk)));
   openModal($("product-modal"));
 }
 
