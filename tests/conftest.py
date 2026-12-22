@@ -37,11 +37,31 @@ def clean(schema):
     from sqlalchemy import text
 
     from app.core.database import engine
+    from app.api.auth import failed_by_email, failed_by_ip, register_by_ip
     from app.api.wholesale import by_ip
 
     with engine.begin() as c:
         # users каскадом очищает заказы, корзины, сессии и диалоги; каталог (product) остаётся
         c.execute(text("TRUNCATE wholesale_request, wholesale_request_item, users RESTART IDENTITY CASCADE"))
         c.execute(text("UPDATE product SET is_active = true"))
+        # Товары и категории, которые создают тесты админки, чистим по префиксу
+        c.execute(text("DELETE FROM product WHERE name LIKE 'ZZ%'"))
+        c.execute(text("DELETE FROM category WHERE name LIKE 'ZZ%'"))
     by_ip.clear("testclient")
+    for limiter in (failed_by_email, failed_by_ip, register_by_ip):
+        limiter._events.clear()  # лимитеры в памяти процесса (Redis в тестах выключен)
     yield
+
+
+@pytest.fixture(scope="session")
+def api():
+    """Один TestClient на всю сессию (общий event loop): нужен async-эндпоинтам, у которых пул соединений привязан к loop."""
+    from unittest.mock import patch
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    # Фоновая очистка из lifespan в тестах не нужна и мешала бы TRUNCATE в фикстуре clean (взаимная блокировка)
+    with patch("app.main.run_cleanup", lambda: {}), TestClient(app) as client:
+        yield client
